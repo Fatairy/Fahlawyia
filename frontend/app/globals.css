@@ -137,6 +137,29 @@ h3 { font-size: 1rem; }
 .guide-findings dt { color: var(--muted); font-size: 0.85rem; font-weight: 650; }
 .guide-findings dd { margin: 0; }
 
+.case-form { display: grid; gap: 0.85rem; min-width: 0; border: 0; padding: 0; margin: 0; }
+.case-form legend { font-weight: 750; margin-bottom: 0.85rem; padding: 0; }
+.case-form label { display: grid; gap: 0.27rem; font-weight: 650; }
+.case-form input {
+  width: 100%;
+  padding: 0.55rem;
+  font: inherit;
+  font-weight: 400;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid #899d92;
+  border-radius: 0.5rem;
+}
+.case-form textarea { font-weight: 400; }
+.case-form-findings { display: grid; gap: 0.65rem; }
+.case-form-findings h2, .case-form-findings p { margin: 0; }
+.case-form-findings p { color: var(--muted); }
+.fact-row { border: 1px solid var(--line); border-radius: 0.65rem; padding: 0.8rem; }
+.fact-row legend { margin: 0; padding: 0 0.3rem; }
+.fact-row button { justify-self: start; }
+.publish-status { margin: 0.9rem 0 0; font-weight: 650; }
+.workspace-back { margin-top: 1rem; }
+
 .transcript {
   display: grid;
   gap: 0.65rem;

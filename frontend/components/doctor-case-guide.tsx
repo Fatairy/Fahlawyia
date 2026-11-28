@@ -47,9 +47,9 @@ export function DoctorCaseGuide({ id }: { id: string }) {
             </dl>
           </section>
           <section>
-            <h3>Questions to cover</h3>
+            <h3>Topics to cover</h3>
             <ul className="evidence-list">
-              {guide.checklist.map(({ topic, question }) => <li key={topic}>{question}</li>)}
+              {guide.checklist.map(({ topic, question }) => <li key={topic}>{question ?? topicLabel(topic)}</li>)}
             </ul>
           </section>
         </div>

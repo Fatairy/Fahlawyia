@@ -24,7 +24,7 @@ def build_debrief(case: CaseFile, turns: list[RecordedTurn]) -> Debrief:
         if not communication.strength and "complaint" in turn.topic_ids:
             if turn.text.lower().lstrip().startswith(("what ", "how ")):
                 communication.strength = Observation(
-                    observation="Your open question gave Maya room to describe the problem.",
+                    observation="Your open question gave the patient room to describe the problem.",
                     quote=turn.text,
                     turn_id=turn.turn_id,
                 )

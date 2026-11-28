@@ -2,7 +2,7 @@
 
 VIP is a history-taking practice tool for medical students. The starter runs an English, typed consultation with Maya, a fictional patient. It saves the transcript in SQLite and produces an evidence-linked debrief when the learner finishes.
 
-Choose **Student** to interview Maya and review your feedback, or **Doctor** to open a read-only guide with the fictional case findings and checklist. Both roles use the same simulated patient. The chosen demo role is saved with the session.
+Choose **Doctor** to set up and publish a fictional case, or **Student** to select a published case, interview its simulated patient, and review feedback. The case setup form takes a student briefing, patient background, presenting complaint, and topic-based facts. A published case is visible to students immediately. [Doctor setup and student API](docs/case-authoring.md)
 
 ## Run locally
 

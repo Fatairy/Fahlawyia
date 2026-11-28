@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .debrief import build_debrief
-from .models import CaseFile, Communication, Debrief, NewTurn, ParticipantRole, RecordedTurn, Session, Turn, TurnPair
+from .models import CaseFile, CaseSummary, Communication, Debrief, NewTurn, ParticipantRole, RecordedTurn, Session, Turn, TurnPair
 from .patient import PatientReply
 
 
@@ -70,6 +70,44 @@ class SessionStore:
     def get(self, session_id: str) -> Session:
         with self.connect() as connection:
             return self._read(connection, session_id)
+
+    def has_workspace(self, workspace_id: str | None) -> bool:
+        if not workspace_id:
+            return False
+        with self.connect() as connection:
+            return connection.execute(
+                "SELECT 1 FROM doctor_workspaces WHERE workspace_id = ?", (workspace_id,)
+            ).fetchone() is not None
+
+    def create_workspace(self) -> str:
+        workspace_id = str(uuid4())
+        with self.connect(write=True) as connection:
+            connection.execute("INSERT INTO doctor_workspaces VALUES (?)", (workspace_id,))
+        return workspace_id
+
+    def publish_case(self, workspace_id: str, case: CaseFile) -> None:
+        with self.connect(write=True) as connection:
+            connection.execute(
+                "INSERT INTO published_cases (case_id, workspace_id, case_json, created_at) VALUES (?, ?, ?, ?)",
+                (case.case_id, workspace_id, case.model_dump_json(), now()),
+            )
+
+    def published_cases(self, workspace_id: str | None = None) -> list[CaseSummary]:
+        query = "SELECT case_json FROM published_cases"
+        parameters = ()
+        if workspace_id is not None:
+            query += " WHERE workspace_id = ?"
+            parameters = (workspace_id,)
+        with self.connect() as connection:
+            rows = connection.execute(query + " ORDER BY created_at, case_id", parameters).fetchall()
+            return [CaseSummary.model_validate_json(row["case_json"]) for row in rows]
+
+    def read_published_case(self, case_id: str) -> CaseFile | None:
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT case_json FROM published_cases WHERE case_id = ?", (case_id,)
+            ).fetchone()
+            return CaseFile.model_validate_json(row["case_json"]) if row else None
 
     def prepare_turn(self, session_id: str, request: NewTurn) -> TurnPair | list[Turn]:
         with self.connect() as connection:

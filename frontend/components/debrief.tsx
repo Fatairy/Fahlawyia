@@ -79,7 +79,7 @@ export function DebriefView({ id }: { id: string }) {
                   const note = source?.notes?.find((item) => item.id === teaching_ref?.[1]);
                   return (
                     <li key={topic}>
-                      <span>{question}</span>
+                      <span>{question ?? topicLabel(topic)}</span>
                       {note && <p className="note">{note.text}</p>}
                       {source && <a className="source-link" href={source.url}>{source.title} · {source.publisher}</a>}
                     </li>

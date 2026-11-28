@@ -1,12 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, readableError, type ClinicalCase, type ParticipantRole } from "../lib/api";
 
 const roles = [
   { value: "student", label: "Student", description: "Interview the patient and review your feedback afterward." },
-  { value: "doctor", label: "Doctor", description: "Review the case findings and checklist alongside the consultation." },
+  { value: "doctor", label: "Doctor", description: "Set up and publish fictional cases for students." },
 ] as const;
 
 export default function CasePage() {
@@ -29,7 +30,7 @@ export default function CasePage() {
   }, [reload]);
 
   async function start(caseId: string) {
-    if (!role || starting !== null) return;
+    if (role !== "student" || starting !== null) return;
     setStarting(caseId);
     setActionError("");
     try {
@@ -67,13 +68,16 @@ export default function CasePage() {
           ))}
         </div>
       </fieldset>
-      <section className="case-list" aria-label="Available cases">
-        {!cases && !loadingError && <p role="status">Loading cases…</p>}
-        {loadingError && (
-          <div className="panel">
-            <p role="alert">{loadingError}</p>
-            <button className="secondary" onClick={() => { setLoadingError(""); setReload(reload + 1); }}>Retry</button>
-          </div>
+      {role === "doctor" ? (
+        <Link className="button" href="/doctor">Set up cases</Link>
+      ) : (
+        <section className="case-list" aria-label="Available cases">
+          {!cases && !loadingError && <p role="status">Loading cases…</p>}
+          {loadingError && (
+            <div className="panel">
+              <p role="alert">{loadingError}</p>
+              <button className="secondary" onClick={() => { setLoadingError(""); setReload(reload + 1); }}>Retry</button>
+            </div>
         )}
         {cases?.length === 0 && <p>No practice cases are available.</p>}
         {cases?.map((item) => (
@@ -87,6 +91,7 @@ export default function CasePage() {
         ))}
         {actionError && <p className="error" role="alert">{actionError}</p>}
       </section>
+      )}
     </>
   );
 }

@@ -12,6 +12,7 @@ CLARIFICATION = "Which bit do you mean?"
 UNCERTAINTY = "I'm not sure."
 SOCIAL_REPLY = "Hi. Go ahead."
 POLITE_LEAD_IN = re.compile(r"^(?:please )?(?:(?:could|can|would) you tell me )?")
+QUESTION_START = re.compile(r"^(?:what|when|where|why|who|how|do|does|did|is|are|was|were|have|has|can|could|any|tell me)\b")
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,17 @@ def answer_turn(
             first, second = (aliases.get(question_key(clause)) for clause in clauses)
             if first and second:
                 fact_ids = list(dict.fromkeys([first, second]))
+
+    if not fact_ids and (QUESTION_START.match(question) or text.rstrip().endswith("?")):
+        words = f" {question} "
+        matches = [
+            fact_id for fact_id, fact in case.facts.items()
+            if any(f" {term} " in words for term in fact.match_terms)
+        ]
+        if len(matches) <= 2:
+            fact_ids = matches
+        else:
+            return PatientReply(CLARIFICATION, [], [])
 
     if fact_ids:
         facts = {fact_id: case.facts[fact_id] for fact_id in fact_ids}

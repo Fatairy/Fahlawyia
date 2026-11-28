@@ -23,11 +23,12 @@ class Fact(BaseModel):
     line: str
     aliases: list[str]
     variants: list[str] = Field(default_factory=list)
+    match_terms: list[str] = Field(default_factory=list)
 
 
 class ChecklistItem(BaseModel):
     topic: str
-    question: str
+    question: str | None = None
     teaching_ref: TeachingReference | None = None
 
 
@@ -46,7 +47,7 @@ class GuideFinding(BaseModel):
 
 class GuideQuestion(BaseModel):
     topic: str
-    question: str
+    question: str | None = None
 
 
 class CaseGuide(BaseModel):
@@ -72,6 +73,24 @@ class Source(BaseModel):
 class NewSession(BaseModel):
     case_id: str
     participant_role: ParticipantRole = "student"
+
+
+CaseTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+TopicName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+class NewCaseFact(BaseModel):
+    topic: TopicName
+    detail: Text
+    terms: list[TopicName] = Field(default_factory=list, max_length=12)
+
+
+class NewCase(BaseModel):
+    title: CaseTitle
+    public_briefing: Text
+    persona: Text
+    presenting_complaint: Text
+    facts: list[NewCaseFact] = Field(min_length=1, max_length=20)
 
 
 class NewTurn(BaseModel):
