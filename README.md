@@ -20,7 +20,7 @@ npm ci
 npm run dev -- --hostname localhost
 ```
 
-Open [VIP on localhost](http://localhost:3000). The frontend proxies API requests to FastAPI on port 8000. Set `VIP_API_URL` in the frontend process if you run FastAPI on a different port. Set `VIP_DB_PATH` in the backend process if you want a separate session database. The starter uses authored replies and deterministic feedback, so a local run needs no API key.
+Open [VIP on localhost](http://localhost:3000). The frontend proxies API requests to FastAPI on port 8000. Set `VIP_API_URL` in the frontend process if you run FastAPI on a different port. Set `VIP_DB_PATH` in the backend process if you want a separate session database. The starter uses authored replies and deterministic feedback, so a local run needs no API key. To talk to Maya by voice, see [Voice](docs/voice.md).
 
 To try the golden consultation, ask “What brings you in?”, then “What sets it off?”, then “When did it start, and have you tried anything for it?” Choose **Finish**. The debrief should show when Maya disclosed the park detail and flag eye symptoms as a missed topic.
 

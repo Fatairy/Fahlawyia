@@ -9,7 +9,7 @@ def test_text_session_is_selective_evidence_linked_and_durable(tmp_path):
     db_path = tmp_path / "vip.sqlite3"
     with TestClient(create_app(db_path)) as client:
         assert client.get("/health").json() == {"status": "ok"}
-        case = client.get("/cases").json()["cases"][0]
+        case = next(c for c in client.get("/cases").json()["cases"] if c["case_id"] == CASE_ID)
         assert set(case) == {"case_id", "title", "public_briefing"}
         created = client.post("/sessions", json={"case_id": CASE_ID})
         assert created.status_code == 201

@@ -1,0 +1,40 @@
+{
+  "case_id": "lena-bauchschmerzen-de-v1",
+  "title": "Bauchschmerzen, die nicht weggehen (Deutsch, schüchterne junge Frau)",
+  "public_briefing": "Lena Vogel, 24, Studentin, kommt in die Hausarztpraxis wegen wiederkehrender Bauchschmerzen. Sie wirkt schüchtern und angespannt. Führen Sie die Anamnese auf Deutsch.",
+  "opening_line": "Hallo... ähm, ich hab da so Bauchschmerzen. Tut mir leid, dass ich Ihre Zeit in Anspruch nehme.",
+  "persona": "Lena Vogel, 24, fiktiv. Masterstudentin der Biologie in München, wohnt in einer WG, steht ihrer älteren Schwester sehr nah. Sehr schüchtern und entschuldigt sich ständig, hasst Aufmerksamkeit und findet Themen wie Stuhlgang oder Körper peinlich. Gewissenhaft, Perfektionistin, steht unter starkem Prüfungsstress.",
+  "profile": {
+    "name": "Lena Vogel",
+    "age": 24,
+    "gender": "female",
+    "language": "de",
+    "occupation": "Studentin (Biologie)",
+    "personality": ["shy", "anxious"],
+    "emotional_state": "nervös und verlegen, hat Angst, zur Last zu fallen, und heimlich Angst vor etwas Ernstem",
+    "situation": "Hausarztpraxis, erster Besuch bei diesem Arzt. Sie hat den Termin mehrfach verschoben und sich erst nach der dritten schlaflosen Nacht getraut."
+  },
+  "facts": {
+    "complaint": {"topic": "complaint", "line": "Ich habe seit ein paar Wochen krampfartige Bauchschmerzen, meistens im Unterbauch."},
+    "onset": {"topic": "timing", "line": "Es fing vor etwa sechs Wochen an, ungefähr als die Prüfungsphase losging. Seitdem kommt es mehrmals pro Woche."},
+    "character": {"topic": "character", "line": "Es sind Krämpfe, wie ein Ziehen, die kommen und gehen. Nicht stechend und nicht dauerhaft."},
+    "eating": {"topic": "triggers", "line": "Es wird oft nach dem Essen schlimmer, besonders nach Milchprodukten oder Pizza, und wenn ich gestresst bin."},
+    "relief": {"topic": "relief", "line": "Wärme hilft ein bisschen, zum Beispiel eine Wärmflasche. Nach dem Stuhlgang wird es oft besser."},
+    "bowels": {"topic": "bowel_habit", "line": "Mein Stuhlgang ist unregelmäßig, mal Durchfall, mal Verstopfung, und ich habe oft einen aufgeblähten Bauch. Das ist mir ziemlich unangenehm."},
+    "no_blood": {"topic": "red_flags", "line": "Ich habe kein Blut im Stuhl gesehen, keinen schwarzen Stuhl und kein Fieber, und nachts weckt es mich nicht auf. Mein Gewicht ist gleich geblieben."},
+    "nausea": {"topic": "associated", "line": "Manchmal ist mir leicht übel, aber ich muss mich nicht übergeben. Ich habe auch keinen Ausschlag und keine Gelenkschmerzen."},
+    "stress": {"topic": "psychosocial", "line": "Ich habe gerade Masterprüfungen und schlafe schlecht. Ich mache mir viel Druck. Das macht es bestimmt schlimmer."},
+    "medication": {"topic": "medication", "line": "Ich nehme die Pille und manchmal Ibuprofen gegen die Schmerzen, vielleicht zweimal pro Woche. Sonst nichts, keine Allergien."},
+    "habits": {"topic": "lifestyle", "line": "Ich rauche nicht, trinke selten Alkohol und trinke ziemlich viel Kaffee, drei bis vier Tassen am Tag."},
+    "family": {"topic": "family_history", "line": "Bei meiner Mutter wurde ein Reizdarm festgestellt. Sonst gibt es keine Darm- oder Krebserkrankungen in der Familie, soweit ich weiß."},
+    "concern": {"topic": "concerns", "line": "Ich habe Angst, dass es etwas Schlimmes ist, zum Beispiel Krebs, weil ich das im Internet gelesen habe. Das habe ich bisher niemandem gesagt."}
+  },
+  "checklist": [
+    {"topic": "character", "question": "Wie fühlen sich die Schmerzen an?"},
+    {"topic": "triggers", "question": "Was löst die Schmerzen aus oder verschlimmert sie?"},
+    {"topic": "bowel_habit", "question": "Wie ist Ihr Stuhlgang?"},
+    {"topic": "red_flags", "question": "Gibt es Blut im Stuhl, Fieber oder Gewichtsverlust?"},
+    {"topic": "psychosocial", "question": "Wie geht es Ihnen sonst, gibt es Stress?"},
+    {"topic": "concerns", "question": "Was befürchten Sie?"}
+  ]
+}

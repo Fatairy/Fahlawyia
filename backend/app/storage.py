@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from .debrief import build_debrief
 from .models import CaseFile, Debrief, NewTurn, RecordedTurn, Session, TurnPair
-from .patient import answer_turn
+from .patient import PatientReply, answer_turn
 
 
 class UnknownSession(Exception):
@@ -58,7 +58,27 @@ class SessionStore:
         with self.connect() as connection:
             return self._read(connection, session_id)
 
-    def append(self, session_id: str, case: CaseFile, request: NewTurn) -> TurnPair:
+    def find_pair(self, session_id: str, client_turn_id: str) -> TurnPair | None:
+        """The saved exchange for a retried request ID, so retries never pay a provider twice."""
+        with self.connect() as connection:
+            self._session_row(connection, session_id)
+            rows = connection.execute(
+                "SELECT * FROM turns WHERE session_id = ? AND client_turn_id = ? ORDER BY seq",
+                (session_id, client_turn_id),
+            ).fetchall()
+        if len(rows) != 2:
+            return None
+        student, patient = map(self._decode_turn, rows)
+        return TurnPair(student_turn=student, patient_turn=patient)
+
+    def append(
+        self,
+        session_id: str,
+        case: CaseFile,
+        request: NewTurn,
+        reply: PatientReply | None = None,
+    ) -> TurnPair:
+        """Save one exchange. ``reply`` lets a model-written answer replace the authored one."""
         with self.connect(write=True) as connection:
             session = self._session_row(connection, session_id)
             existing = connection.execute(
@@ -81,7 +101,7 @@ class SessionStore:
                 "SELECT COALESCE(MAX(seq), 0) FROM turns WHERE session_id = ?",
                 (session_id,),
             ).fetchone()[0]
-            reply = answer_turn(case, request.text)
+            reply = reply or answer_turn(case, request.text)
             student = RecordedTurn(
                 turn_id=str(uuid4()),
                 seq=seq + 1,
