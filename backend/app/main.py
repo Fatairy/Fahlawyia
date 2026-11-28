@@ -2,7 +2,6 @@ import logging
 import os
 from _thread import LockType
 from contextlib import asynccontextmanager
-from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
@@ -17,7 +16,10 @@ from starlette.concurrency import run_in_threadpool
 
 from .cases import build_patient_case, build_published_case, diagnosis_key
 from .debrief import coach_communication
-from .llm import FeedbackModel, PatientModel, ScenarioModel, load_feedback_model, load_patient_model, load_scenario_model
+from .llm import (
+    FeedbackModel, PatientModel, QuestionRouter, ScenarioModel,
+    load_feedback_model, load_patient_model, load_question_router, load_scenario_model,
+)
 from .models import (
     CaseFile,
     CaseGuide,
@@ -40,7 +42,7 @@ from .models import (
 from .patient import answer_turn
 from .storage import SessionConflict, SessionStore, UnknownSession
 from .voice import OpenAIVoice, VoiceConfig, VoiceProvider, VoiceUnavailable
-from .voice.patient_llm import select_voice_variants
+from .voice.patient_llm import voice_patient_models
 from .voice.personas import build_voice_instructions, pick_voice
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -55,6 +57,7 @@ def create_app(
     db_path: Path | None = None,
     *,
     patient_model: PatientModel | None = None,
+    question_router: QuestionRouter | None = None,
     feedback_model: FeedbackModel | None = None,
     scenario_model: ScenarioModel | None = None,
     voice: VoiceProvider | None = None,
@@ -64,6 +67,9 @@ def create_app(
     store = SessionStore(db_path)
     if voice is None:
         voice = OpenAIVoice(VoiceConfig.from_env())
+    if patient_model is None and voice.enabled:
+        patient_model, default_router = voice_patient_models(voice)
+        question_router = question_router or default_router
     max_audio_bytes = getattr(getattr(voice, "config", None), "max_audio_bytes", VoiceConfig.max_audio_bytes)
     bundled_cases: dict[str, CaseFile] = {}
     for path in sorted((FIXTURES_DIR / "cases").glob("*.json")):
@@ -251,10 +257,7 @@ def create_app(
         if isinstance(context, TurnPair):
             return context
         case = get_case(store.get(session_id).case_id)
-        model = patient_model
-        if model is None and voice.enabled:
-            model = partial(select_voice_variants, voice, case)
-        reply = answer_turn(case, body.text, context, model)
+        reply = answer_turn(case, body.text, context, patient_model, question_router)
         return store.append(session_id, body, reply, audio_sha256=audio_sha256)
 
     @api.post("/sessions/{session_id}/turns/text", response_model=TurnPair)
@@ -382,5 +385,8 @@ def create_app(
 
 
 app = create_app(
-    patient_model=load_patient_model(), feedback_model=load_feedback_model(), scenario_model=load_scenario_model(),
+    patient_model=load_patient_model(),
+    question_router=load_question_router(),
+    feedback_model=load_feedback_model(),
+    scenario_model=load_scenario_model(),
 )

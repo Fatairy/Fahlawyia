@@ -29,7 +29,7 @@ def build_consultation_feedback(case: CaseFile, turns: list[RecordedTurn]) -> Co
             replies_by_fact[fact_id].append(turn.turn_id)
             if fact_id not in first_statement_by_fact and (fact := case.facts.get(fact_id)):
                 lines = [fact.line, *fact.variants]
-                first_statement_by_fact[fact_id] = next((line for line in lines if line in turn.text), fact.line)
+                first_statement_by_fact[fact_id] = next((line for line in lines if line in turn.text), turn.text)
         if not communication.strength and "complaint" in turn.topics_asked_about:
             if turn.text.lower().lstrip().startswith(("what ", "how ")):
                 communication.strength = Observation(

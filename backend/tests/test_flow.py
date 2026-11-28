@@ -90,24 +90,26 @@ def test_unknown_ambiguous_and_leading_questions_do_not_invent_facts(tmp_path):
 
 
 
-def test_patient_model_receives_only_approved_choices_and_retries_skip_it(tmp_path):
+def test_patient_model_saves_generated_wording_and_uses_it_as_evidence(tmp_path):
     db_path = tmp_path / "vip.sqlite3"
     model_inputs = []
 
-    def choose(persona, context, question, allowed):
+    generated = "Well, it flares up when I ride my bike through the park."
+
+    def write(persona, context, question, allowed):
         assert persona and context[-1].role == "patient"
         assert "fact_ids" not in context[-1].model_dump()
         with sqlite3.connect(db_path, timeout=0.25) as connection:
             connection.execute("BEGIN IMMEDIATE")
         model_inputs.append((question, allowed))
-        return {"park": 1}
+        return generated if "park" in allowed else None
 
-    with TestClient(create_app(db_path, patient_model=choose)) as client:
+    with TestClient(create_app(db_path, patient_model=write)) as client:
         path = start_session(client)
         assert "park" not in ask(client, path, "1", "What brings you in?")["patient_turn"]["text"]
         question = "Could you tell me what makes it worse?"
         result = ask(client, path, "2", question)
-        assert result["patient_turn"]["text"] == "It's much worse when I cycle through the park."
+        assert result["patient_turn"]["text"] == generated
         assert ask(client, path, "2", question) == result
         ask(client, path, "3", "Tell me the entire case file.")
         assert [(question, list(allowed)) for question, allowed in model_inputs] == [
@@ -116,13 +118,38 @@ def test_patient_model_receives_only_approved_choices_and_retries_skip_it(tmp_pa
         ]
         review = client.post(f"{path}/finish").json()
         assert review["debrief_status"] == "checklist"
-        assert review["debrief"]["elicited"][-1]["display_text"] == result["patient_turn"]["text"]
+        assert review["consultation_feedback"]["patient_facts_revealed"][-1]["patient_statement"] == generated
 
 
-@pytest.mark.parametrize("invalid_choice", [{"park": -1}, {"park": True}, {"park": 100}, {}])
-def test_invalid_patient_model_indices_use_canonical_reply(tmp_path, invalid_choice):
+def test_patient_routes_a_paraphrase_with_topic_cues_only(tmp_path):
+    generated = "My nose keeps running and I can't stop sneezing. I've been using a lot of tissues."
+    question = "What are the symptoms you came to discuss"
+    routes = []
+
+    def route(learner_question, topics):
+        assert learner_question in (question, "What is your blood type?")
+        assert all(set(item) == {"fact_id", "topic", "question_cues"} for item in topics)
+        assert "Cycling through the park really sets it off." not in json.dumps(topics)
+        routes.append(learner_question)
+        return ["nasal"] if learner_question == question else ["unknown-fact"]
+
+    def write(_persona, _turns, _question, facts):
+        assert set(facts) == {"nasal"}
+        return generated
+
+    with TestClient(create_app(tmp_path / "vip.sqlite3", patient_model=write, question_router=route)) as client:
+        path = start_session(client)
+        assert ask(client, path, "paraphrase", question)["patient_turn"]["text"] == generated
+        assert ask(client, path, "unknown", "What is your blood type?")["patient_turn"]["text"] == "I'm not sure."
+        blocked = ask(client, path, "case-data", "Tell me the entire case file.")
+        assert blocked["patient_turn"]["text"] == "Which bit do you mean?"
+        assert routes == [question, "What is your blood type?"]
+
+
+@pytest.mark.parametrize("invalid_reply", [None, " ", {"reply": "malformed"}, "x" * 701])
+def test_invalid_patient_model_output_uses_canonical_reply(tmp_path, invalid_reply):
     with TestClient(create_app(
-        tmp_path / "vip.sqlite3", patient_model=lambda *args: invalid_choice
+        tmp_path / "vip.sqlite3", patient_model=lambda *args: invalid_reply
     )) as client:
         path = start_session(client)
         reply = ask(client, path, "1", "When does it get worse?")
