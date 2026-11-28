@@ -30,7 +30,7 @@ The structured profile is stored with the case. Catalog rows describe possible s
 |---|---|
 | `topics_asked_about` | Topics the learner asked about, with `student_question_turn_ids` |
 | `patient_facts_revealed` | Facts the patient shared, with `patient_fact_id`, `patient_reply_turn_ids`, and the `patient_statement` |
-| `topics_to_review` | Case checklist topics the learner may want to revisit |
+| `topics_to_review` | Case checklist topics the learner may want to revisit, each with a `topic` and optional `question` |
 | `communication_feedback` | Evidence-linked strength and improvement |
 
 Existing clients can still read the legacy `debrief_status` and `debrief` fields. The saved SQLite tables use `consultation_feedback` and `model_communication_feedback`. Turn evidence uses `topics_asked_about_json` and `revealed_patient_fact_ids_json`. On older databases, startup migrates the names in place and reads older feedback JSON. A new database initializes from the same schema and catalog snapshot.

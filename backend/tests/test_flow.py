@@ -22,7 +22,7 @@ def test_text_session_is_selective_evidence_linked_and_durable(tmp_path):
         assert created.status_code == 201
         session = created.json()
         assert [turn["role"] for turn in session["turns"]] == ["patient"]
-        assert session["sources"] == []
+        assert "sources" not in session
         path = f"/sessions/{session['session_id']}"
         assert client.post(f"{path}/finish").status_code == 409
 
@@ -54,8 +54,14 @@ def test_text_session_is_selective_evidence_linked_and_durable(tmp_path):
             "patient_turn_ids": [trigger["patient_turn"]["turn_id"]],
             "display_text": trigger["patient_turn"]["text"],
         } in debrief["elicited"]
-        assert [item["topic"] for item in debrief["missed"]] == ["eye_symptoms"]
-        assert result["sources"][0]["notes"][0]["id"] == "eye_symptoms"
+        assert result["consultation_feedback"]["topics_to_review"] == [
+            {"topic": "eye_symptoms", "question": "Have your eyes been itchy or watery?"}
+        ]
+        assert debrief["missed"][0]["teaching_ref"] is None
+        assert "sources" not in result
+        schemas = client.get("/openapi.json").json()["components"]["schemas"]
+        assert {"Source", "SourceNote"}.isdisjoint(schemas)
+        assert set(schemas["ChecklistItem"]["properties"]) == {"topic", "question"}
         assert debrief["communication"]["strength"]["turn_id"] == complaint["student_turn"]["turn_id"]
         assert debrief["communication"]["improvement"]["turn_id"] == compound["student_turn"]["turn_id"]
 
@@ -211,6 +217,7 @@ def test_legacy_database_keeps_finished_checklist(tmp_path):
         legacy = result["debrief"]
         for item in legacy["elicited"]:
             del item["display_text"]
+        legacy["missed"][-1]["teaching_ref"] = ["mlp_hay_fever", "eye_symptoms"]
         connection.execute("UPDATE debriefs SET payload_json = ?", (json.dumps(legacy),))
 
     with TestClient(create_app(db_path)) as restarted:
@@ -218,6 +225,11 @@ def test_legacy_database_keeps_finished_checklist(tmp_path):
         assert retrieved["debrief_status"] == "checklist"
         assert retrieved["score"] == 100
         assert retrieved["consultation_feedback"]["patient_facts_revealed"][0]["patient_fact_id"] == "park"
+        assert retrieved["consultation_feedback"]["topics_to_review"][-1] == {
+            "topic": "eye_symptoms",
+            "question": "Have your eyes been itchy or watery?",
+        }
+        assert retrieved["debrief"]["missed"][-1]["teaching_ref"] is None
         assert retrieved["debrief"]["elicited"] == [{
             "fact": "park",
             "patient_turn_ids": [trigger["patient_turn"]["turn_id"]],

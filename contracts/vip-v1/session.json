@@ -124,11 +124,7 @@
     "topics_to_review": [
       {
         "topic": "eye_symptoms",
-        "question": "Have your eyes been itchy or watery?",
-        "teaching_ref": [
-          "mlp_hay_fever",
-          "eye_symptoms"
-        ]
+        "question": "Have your eyes been itchy or watery?"
       }
     ],
     "communication_feedback": {
@@ -145,20 +141,6 @@
     }
   },
   "language": "en",
-  "sources": [
-    {
-      "source_id": "mlp_hay_fever",
-      "title": "Hay Fever",
-      "publisher": "MedlinePlus, U.S. National Library of Medicine",
-      "url": "https://medlineplus.gov/hayfever.html#summary",
-      "notes": [
-        {
-          "id": "eye_symptoms",
-          "text": "Itchy or watery eyes can accompany the nasal symptoms of hay fever."
-        }
-      ]
-    }
-  ],
   "score": null,
   "diagnosis_matched": null,
   "debrief_status": "checklist",
@@ -223,10 +205,7 @@
       {
         "topic": "eye_symptoms",
         "question": "Have your eyes been itchy or watery?",
-        "teaching_ref": [
-          "mlp_hay_fever",
-          "eye_symptoms"
-        ]
+        "teaching_ref": null
       }
     ],
     "communication": {

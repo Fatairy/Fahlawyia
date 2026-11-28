@@ -9,7 +9,6 @@ from weakref import WeakValueDictionary
 
 from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
-from pydantic import TypeAdapter
 
 from .cases import build_patient_case, build_published_case, diagnosis_key
 from .debrief import coach_communication
@@ -29,7 +28,6 @@ from .models import (
     NewTurn,
     ScoreEntry,
     Session,
-    Source,
     Symptom,
     TurnPair,
 )
@@ -55,16 +53,8 @@ def create_app(
     starter = CaseFile.model_validate_json(
         (FIXTURES_DIR / "cases" / "spring-sneezing-v1.json").read_text(encoding="utf-8")
     )
-    sources = TypeAdapter(list[Source]).validate_json(
-        (FIXTURES_DIR / "sources" / "medlineplus.json").read_text(encoding="utf-8")
-    )
-    source_references = {
-        (source.source_id, note.id) for source in sources for note in source.notes
-    }
     if not {item.topic for item in starter.checklist} <= {fact.topic for fact in starter.facts.values()}:
         raise ValueError("The case checklist refers to an unknown topic.")
-    if any(item.teaching_ref not in source_references for item in starter.checklist if item.teaching_ref):
-        raise ValueError("The case checklist refers to an unknown source note.")
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -113,17 +103,6 @@ def create_app(
             lock = Lock()
             session_locks[session_id] = lock
             return lock
-
-    def with_sources(session: Session) -> Session:
-        session.language = get_case(session.case_id).profile.language
-        if session.consultation_feedback is None:
-            return session
-        references = {item.teaching_ref for item in session.consultation_feedback.topics_to_review if item.teaching_ref}
-        for source in sources:
-            notes = [note for note in source.notes if (source.source_id, note.id) in references]
-            if notes:
-                session.sources.append(source.model_copy(update={"notes": notes}))
-        return session
 
     @api.exception_handler(UnknownSession)
     async def session_missing(_request: Request, _error: UnknownSession) -> JSONResponse:
@@ -209,11 +188,16 @@ def create_app(
 
     @api.post("/sessions", response_model=Session, status_code=status.HTTP_201_CREATED, response_model_by_alias=False)
     def start_session(body: NewSession) -> Session:
-        return with_sources(store.create(get_case(body.case_id), body.participant_role))
+        case = get_case(body.case_id)
+        session = store.create(case, body.participant_role)
+        session.language = case.profile.language
+        return session
 
     @api.get("/sessions/{session_id}", response_model=Session, response_model_by_alias=False)
     def read_session(session_id: str) -> Session:
-        return with_sources(store.get(session_id))
+        session = store.get(session_id)
+        session.language = get_case(session.case_id).profile.language
+        return session
 
     @api.get(
         "/sessions/{session_id}/case-guide",
@@ -269,7 +253,8 @@ def create_app(
                 communication = coach_communication(session.turns, session.consultation_feedback, feedback_model)
                 if communication is not None:
                     session = store.save_model_feedback(session_id, communication)
-            return with_sources(session)
+            session.language = case.profile.language
+            return session
 
     return api
 

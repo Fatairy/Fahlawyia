@@ -64,7 +64,7 @@ uv run --locked python scripts/issue_context.py --next --role frontend
 |---|---|
 | `frontend/app/` | Learner briefing, consultation, and separate debrief. |
 | `backend/app/` | FastAPI contracts, question matching, saved turns, and checklist feedback. |
-| `backend/fixtures/` | Original case, disclosure gates, and source notes. Use fictional data. |
+| `backend/fixtures/` | Original fictional case, disclosure gates, and disease catalog snapshot. |
 | `backend/tests/` | API smoke coverage using temporary SQLite databases. |
 | `scripts/issue_context.py` | Read-only GitHub issue lookup and dependency handoff. |
 | `.github/workflows/checks.yml` | Backend tests and frontend build checks. |

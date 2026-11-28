@@ -38,5 +38,6 @@ def test_public_response_fixtures_round_trip_through_backend():
         assert turns[observation.turn_id].role == "student"
         assert observation.quote in turns[observation.turn_id].text
 
-    source_notes = {(source.source_id, note.id) for source in session.sources for note in source.notes}
-    assert source_notes == {item.teaching_ref for item in feedback.topics_to_review if item.teaching_ref}
+    assert [item.model_dump() for item in feedback.topics_to_review] == [
+        {"topic": "eye_symptoms", "question": "Have your eyes been itchy or watery?"}
+    ]

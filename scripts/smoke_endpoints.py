@@ -60,20 +60,20 @@ def run(base_url, data):
     assert retry == exchanges[trigger_index]
     call("POST", f"{route}/turns/text", 409, negative["conflicting_retry"])
     active = call("GET", route, 200)
-    assert active["status"] == "active" and active["debrief"] is None and not active["sources"]
+    assert active["status"] == "active" and active["consultation_feedback"] is None
     assert len(active["turns"]) == 1 + 2 * len(exchanges)
 
     finished = call("POST", f"{route}/finish", 200)
     assert finished["status"] == "finished"
     assert finished["turns"] == active["turns"]
     expected = data["expected_debrief"]
-    assert finished["debrief_status"] == expected["mode"], "Run the smoke fixture with both models disabled."
-    feedback = finished["debrief"]
-    assert [item["topic"] for item in feedback["asked"]] == expected["asked_topics"]
-    assert [item["topic"] for item in feedback["missed"]] == expected["missed_topics"]
-    elicited = {item["fact"]: item for item in feedback["elicited"]}
-    assert set(elicited) == set(expected["elicited_facts"])
-    assert elicited[expected["trigger_fact"]]["patient_turn_ids"] == [retry["patient_turn"]["turn_id"]]
+    assert finished["feedback_status"] == expected["mode"], "Run the smoke fixture with both models disabled."
+    feedback = finished["consultation_feedback"]
+    assert [item["topic_name"] for item in feedback["topics_asked_about"]] == expected["asked_topics"]
+    assert [item["topic"] for item in feedback["topics_to_review"]] == expected["missed_topics"]
+    revealed_facts = {item["patient_fact_id"]: item for item in feedback["patient_facts_revealed"]}
+    assert set(revealed_facts) == set(expected["elicited_facts"])
+    assert revealed_facts[expected["trigger_fact"]]["patient_reply_turn_ids"] == [retry["patient_turn"]["turn_id"]]
     assert call("POST", f"{route}/finish", 200) == finished
     call("POST", f"{route}/turns/text", 409, negative["late_turn"])
     assert call("GET", route, 200) == finished

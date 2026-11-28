@@ -4,7 +4,6 @@ from pydantic import AliasChoices, BaseModel, Field, StringConstraints, computed
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 RequestID = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
-TeachingReference = tuple[str, str]
 ParticipantRole = Literal["student", "doctor"]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 DiseaseName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
@@ -48,7 +47,6 @@ class Fact(BaseModel):
 class ChecklistItem(BaseModel):
     topic: str
     question: str | None = None
-    teaching_ref: TeachingReference | None = None
 
 
 class PatientProfile(BaseModel):
@@ -105,19 +103,6 @@ class CaseGuide(BaseModel):
     disease_id: int | None = None
     findings: list[GuideFinding]
     checklist: list[GuideQuestion]
-
-
-class SourceNote(BaseModel):
-    id: str
-    text: str
-
-
-class Source(BaseModel):
-    source_id: str
-    title: str
-    publisher: str
-    url: str
-    notes: list[SourceNote]
 
 
 class NewSession(BaseModel):
@@ -261,7 +246,6 @@ class Session(BaseModel):
         default=None, validation_alias=AliasChoices("consultation_feedback", "debrief"),
     )
     language: Literal["en", "de"] = "en"
-    sources: list[Source] = Field(default_factory=list)
     score: Literal[0, 100] | None = None
     diagnosis_matched: bool | None = None
 
@@ -289,6 +273,10 @@ class Session(BaseModel):
                 }
                 for item in feedback.patient_facts_revealed
             ],
-            "missed": [item.model_dump(mode="json") for item in feedback.topics_to_review],
+            # The existing frontend's legacy response type still requires this key.
+            "missed": [
+                {"topic": item.topic, "question": item.question, "teaching_ref": None}
+                for item in feedback.topics_to_review
+            ],
             "communication": feedback.communication_feedback.model_dump(mode="json"),
         }
