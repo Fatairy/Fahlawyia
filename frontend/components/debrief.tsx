@@ -13,15 +13,6 @@ const labels: Record<string, string> = {
   eye_symptoms: "Eye symptoms",
   previous_episodes: "Previous episodes",
   daily_impact: "Impact on daily activities",
-  nasal: "Sneezing and runny nose",
-  onset: "Symptoms began three weeks ago",
-  park: "Symptoms worsen while cycling through the park",
-  eyes: "Itchy and watery eyes",
-  no_remedy: "No remedies tried",
-  no_fever: "No fever",
-  no_wheeze: "No wheezing",
-  previous_spring: "Similar symptoms last spring",
-  impact: "Interruptions while cycling to work",
 };
 
 function label(value: string): string {
@@ -43,7 +34,7 @@ export function DebriefView({ id }: { id: string }) {
     return () => controller.abort();
   }, [id]);
 
-  const debrief = session?.debrief;
+  const feedback = session?.consultation_feedback;
 
   function evidence(ids: string[]) {
     return ids.map((turnId) => {
@@ -72,50 +63,45 @@ export function DebriefView({ id }: { id: string }) {
       )}
       {!session && !error && <p role="status">Loading assessment…</p>}
 
-      {session && !debrief && (
+      {session && !feedback && (
         <section className="panel">
-          <p>End the consultation and submit a diagnosis to see your assessment.</p>
+          <p>{session.status === "finished" ? "Feedback is being prepared." : "Finish the consultation to see your assessment."}</p>
           <Link className="button" href={"/consultation/" + id}>
             Open consultation
           </Link>
         </section>
       )}
 
-      {session && debrief && (
+      {session && feedback && (
         <>
           <section className="score-banner" aria-label="Score summary">
             <div>
-              <span className="turn-label">Overall Assessment Score</span>
-              <div className="score-number">{session.score ?? 0} / 100</div>
+              <span className="turn-label">Diagnosis Score</span>
+              <div className="score-number">{session.score === null ? "Ungraded" : `${session.score} / 100`}</div>
               {session.guessed_disease && (
                 <p style={{ marginTop: "0.4rem", marginBottom: 0 }}>
                   <strong>Your diagnosis:</strong> {session.guessed_disease}
-                  {session.actual_disease && (
-                    <>
-                      {" "}
-                      · <strong>Actual disease:</strong> {session.actual_disease}
-                    </>
-                  )}
                 </p>
               )}
             </div>
 
-            {typeof session.diagnosis_correct === "boolean" && (
-              <span className={`badge ${session.diagnosis_correct ? "success" : "danger"}`}>
-                {session.diagnosis_correct ? "Correct Diagnosis" : "Incorrect Diagnosis"}
+            {session.diagnosis_matched !== null && (
+              <span className={`badge ${session.diagnosis_matched ? "success" : "danger"}`}>
+                {session.diagnosis_matched ? "Correct Diagnosis" : "Incorrect Diagnosis"}
               </span>
             )}
           </section>
+          {session.feedback_status === "checklist" && <p className="note">Checklist feedback based on the saved consultation.</p>}
 
           <div className="debrief-grid">
             <section className="panel">
               <h2>Topics you asked about</h2>
-              {debrief.asked.length ? (
+              {feedback.topics_asked_about.length ? (
                 <ul className="evidence-list">
-                  {debrief.asked.map(({ topic, student_turn_ids }) => (
-                    <li key={topic}>
-                      {label(topic)}{" "}
-                      <span className="evidence-links">{evidence(student_turn_ids)}</span>
+                  {feedback.topics_asked_about.map(({ topic_name, student_question_turn_ids }) => (
+                    <li key={topic_name}>
+                      {label(topic_name)}{" "}
+                      <span className="evidence-links">{evidence(student_question_turn_ids)}</span>
                     </li>
                   ))}
                 </ul>
@@ -126,12 +112,12 @@ export function DebriefView({ id }: { id: string }) {
 
             <section className="panel">
               <h2>Facts you elicited</h2>
-              {debrief.elicited.length ? (
+              {feedback.patient_facts_revealed.length ? (
                 <ul className="evidence-list">
-                  {debrief.elicited.map(({ fact, patient_turn_ids }) => (
-                    <li key={fact}>
-                      {label(fact)}{" "}
-                      <span className="evidence-links">{evidence(patient_turn_ids)}</span>
+                  {feedback.patient_facts_revealed.map(({ patient_fact_id, patient_reply_turn_ids, patient_statement }) => (
+                    <li key={patient_fact_id}>
+                      {patient_statement ?? session.turns.find((turn) => turn.turn_id === patient_reply_turn_ids[0])?.text ?? label(patient_fact_id)}{" "}
+                      <span className="evidence-links">{evidence(patient_reply_turn_ids)}</span>
                     </li>
                   ))}
                 </ul>
@@ -142,25 +128,11 @@ export function DebriefView({ id }: { id: string }) {
 
             <section className="panel">
               <h2>Questions to try next</h2>
-              {debrief.missed.length ? (
+              {feedback.topics_to_review.length ? (
                 <ul className="evidence-list">
-                  {debrief.missed.map(({ topic, question, teaching_ref }) => {
-                    const source = session.sources?.find(
-                      (item) => item.source_id === teaching_ref?.[0]
-                    );
-                    const note = source?.notes?.find((item) => item.id === teaching_ref?.[1]);
-                    return (
-                      <li key={topic}>
-                        <span>{question}</span>
-                        {note && <p className="note">{note.text}</p>}
-                        {source && (
-                          <a className="source-link" href={source.url}>
-                            {source.title} · {source.publisher}
-                          </a>
-                        )}
-                      </li>
-                    );
-                  })}
+                  {feedback.topics_to_review.map(({ topic, question }) => (
+                    <li key={topic}>{question ?? label(topic)}</li>
+                  ))}
                 </ul>
               ) : (
                 <p>You covered every question in the checklist.</p>
@@ -170,7 +142,7 @@ export function DebriefView({ id }: { id: string }) {
             <section className="panel">
               <h2>Communication</h2>
               {(["strength", "improvement"] as const).map((kind) => {
-                const observation = debrief.communication[kind];
+                const observation = feedback.communication_feedback[kind];
                 return (
                   <div className="observation" key={kind}>
                     <h3>{kind === "strength" ? "One strength" : "One improvement"}</h3>
@@ -191,8 +163,8 @@ export function DebriefView({ id }: { id: string }) {
               <h2>Saved transcript</h2>
               <Transcript turns={session.turns} />
               <div className="button-row">
-                <Link className="button" href="/student">
-                  Interview another patient
+                <Link className="button" href={session.participant_role === "doctor" ? "/doctor" : "/student"}>
+                  {session.participant_role === "doctor" ? "Back to Doctor Dashboard" : "Interview another patient"}
                 </Link>
               </div>
             </section>

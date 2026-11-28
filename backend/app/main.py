@@ -25,6 +25,7 @@ from .models import (
     DiagnosisSubmission,
     Disease,
     DiseaseSymptoms,
+    DoctorCaseSummary,
     GuideFinding,
     GuideQuestion,
     NewCase,
@@ -89,6 +90,11 @@ def create_app(
         if case is None:
             raise HTTPException(status_code=404, detail="Case not found.")
         return case
+
+    def with_case_identity(session: Session, case: CaseFile) -> Session:
+        session.language = case.profile.language
+        session.patient_name = case.name or case.profile.name or case.title
+        return session
 
     def resolve_disease(name: str | None, disease_id: int | None) -> tuple[str | None, int | None]:
         if name is None and disease_id is None:
@@ -186,8 +192,9 @@ def create_app(
             )
 
     @api.get("/doctor/cases", response_model_exclude_none=True)
-    def authored_cases(request: Request) -> dict[Literal["cases"], list[CaseSummary]]:
-        return {"cases": store.published_cases(require_workspace(request))}
+    def authored_cases(request: Request, response: Response) -> dict[Literal["cases"], list[DoctorCaseSummary]]:
+        response.headers["Cache-Control"] = "no-store"
+        return {"cases": store.authored_cases(require_workspace(request))}
 
     @api.post(
         "/doctor/cases", response_model=CaseSummary, status_code=201, response_model_exclude_none=True,
@@ -212,15 +219,12 @@ def create_app(
     @api.post("/sessions", response_model=Session, status_code=status.HTTP_201_CREATED, response_model_by_alias=False)
     def start_session(body: NewSession) -> Session:
         case = get_case(body.case_id)
-        session = store.create(case, body.participant_role)
-        session.language = case.profile.language
-        return session
+        return with_case_identity(store.create(case, body.participant_role), case)
 
     @api.get("/sessions/{session_id}", response_model=Session, response_model_by_alias=False)
     def read_session(session_id: str) -> Session:
         session = store.get(session_id)
-        session.language = get_case(session.case_id).profile.language
-        return session
+        return with_case_identity(session, get_case(session.case_id))
 
     @api.get(
         "/sessions/{session_id}/case-guide",
@@ -372,8 +376,7 @@ def create_app(
                 communication = coach_communication(session.turns, session.consultation_feedback, feedback_model)
                 if communication is not None:
                     session = store.save_model_feedback(session_id, communication)
-            session.language = case.profile.language
-            return session
+            return with_case_identity(session, case)
 
     return api
 

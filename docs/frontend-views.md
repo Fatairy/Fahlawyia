@@ -1,6 +1,6 @@
 # VIP frontend views and API handoff
 
-The current frontend has a case list, a text and push-to-talk consultation, and a debrief using the legacy response fields. The next frontend work is role selection, doctor case publishing and preview, the scoreboard, and student diagnosis and results. The browser routes below describe where those controls could live in Next.js.
+The home page opens the Doctor dashboard or the Student patient list. Doctors create catalog-backed patients, preview case guides, and read saved scores. Students select a published case, interview the patient by text or voice, and review their saved assessment.
 
 Call the same-origin `/api` routes from Next.js. For direct FastAPI calls, leave off `/api`. Open a doctor workspace before making doctor requests. Browsers send its HTTP-only cookie on same-origin requests. The workspace and consultation role are for the fictional demo. [Local setup](../README.md#run-locally) · [API contract](contracts/vip-v1.md)
 
@@ -9,7 +9,7 @@ Call the same-origin `/api` routes from Next.js. For direct FastAPI calls, leave
 | Browser endpoint | View or control | Success response |
 |---|---|---|
 | POST `/api/doctor/workspace` | Call when the doctor view opens, before loading its data | `204`, empty body. Sets or reuses the workspace cookie. |
-| GET `/api/doctor/cases` | **My cases** in the doctor dashboard | `200 { cases: CaseSummary[] }` for the current workspace. |
+| GET `/api/doctor/cases` | **My cases** in the doctor dashboard | `200 { cases: DoctorCaseSummary[] }` for the current workspace. Each entry can include its diagnosis and catalog ID. |
 | POST `/api/cases` | **Create patient** in the doctor dashboard | `201 CaseSummary`. The new patient appears in the student case list. |
 | POST `/api/doctor/cases` | **Write a case** in the doctor dashboard, if offering manual authoring | `201 CaseSummary` after publishing the authored case. |
 | GET `/api/diseases` | Disease picker on either doctor form | `200 Disease[]`. Use `disease_id` as the value and `disease_name` as the label. |
@@ -32,11 +32,11 @@ Call the same-origin `/api` routes from Next.js. For direct FastAPI calls, leave
 
 1. Add **Doctor** and **Student** entry points. Open or reuse the doctor workspace before fetching **My cases** or **Scoreboard**. A `204` response has no JSON body. For a `403` workspace error, reopen the workspace before reloading the view.
 2. Load diseases and submit the selected `disease_id`. Offer a disease name as a fallback only where needed. When both fields are provided, they must identify the same disease. A stale ID returns `404` and a mismatched name returns `422`. Symptoms are reference data for writing the fictional case. The authoring endpoints take case facts or a disease selection in their request, and neither takes symptom IDs. [Catalog data shapes](knowledge-catalog.md)
-3. After a successful publish, refresh `GET /api/doctor/cases`. The student picker uses `GET /api/cases`, which includes the new `CaseSummary`. Its public fields are `case_id`, `title`, `public_briefing`, and optional `name`, `age`, and `gender`.
+3. After a successful publish, refresh `GET /api/doctor/cases`. The doctor roster includes the optional diagnosis and catalog ID. The student picker uses `GET /api/cases`, which includes the new `CaseSummary`. Its public fields are `case_id`, `title`, `public_briefing`, and optional `name`, `age`, and `gender`.
 4. To preview an authored case, start a session with `{ "case_id": "…", "participant_role": "doctor" }`. Load the guide using that returned session ID. Show `profile`, optional `disease_id`, `findings[]` with `topic` and `text`, and `checklist[]` with `topic` and optional `question`. Use the role saved on `Session` to show the panel. A student session receives `403` from the guide endpoint.
 5. Show `student_name`, `patient_name`, `guessed_disease`, `actual_disease`, and `score` in the scoreboard. Give an empty state when the array has no rows. The API omits sessions finished without a diagnosis. [Scoring endpoints and curl examples](patient-scoring-api.md)
 
-The quick form calls `POST /api/cases` with `name`, whole-number `age` from 0 to 130, `gender`, and at least one of `disease_id` or `disease`. It also accepts an optional `profile`. Use the catalog results to populate the picker. For example, the bundled catalog currently uses ID `22` for hay fever.
+The quick form calls `POST /api/cases` with `name`, whole-number `age` from 0 to 130, `gender`, the selected `disease_id`, and optional `public_briefing`. The API also accepts a disease name or a structured `profile`. Use the catalog results to populate the picker. For example, the bundled catalog currently uses ID `22` for hay fever.
 
 ```json
 {"name":"Alex Reed","age":28,"gender":"female","disease_id":22,"profile":{"language":"en","personality":["shy"]}}

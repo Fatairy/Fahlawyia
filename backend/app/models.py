@@ -18,6 +18,11 @@ class CaseSummary(BaseModel):
     gender: str | None = None
 
 
+class DoctorCaseSummary(CaseSummary):
+    disease: DiseaseName | None = None
+    disease_id: int | None = None
+
+
 class Disease(BaseModel):
     disease_id: int
     disease_name: str
@@ -137,6 +142,7 @@ class NewPatient(BaseModel):
     gender: ShortText
     disease: DiseaseName | None = None
     disease_id: int | None = Field(default=None, ge=1)
+    public_briefing: Text | None = None
     profile: PatientProfile = Field(default_factory=PatientProfile)
 
     @model_validator(mode="after")
@@ -246,8 +252,10 @@ class Session(BaseModel):
         default=None, validation_alias=AliasChoices("consultation_feedback", "debrief"),
     )
     language: Literal["en", "de"] = "en"
+    patient_name: str | None = None
     score: Literal[0, 100] | None = None
     diagnosis_matched: bool | None = None
+    guessed_disease: str | None = None
 
     @computed_field(description="Legacy alias for feedback_status.")
     @property

@@ -141,7 +141,9 @@
     }
   },
   "language": "en",
+  "patient_name": "Maya Chen",
   "score": null,
+  "guessed_disease": null,
   "diagnosis_matched": null,
   "debrief_status": "checklist",
   "debrief": {

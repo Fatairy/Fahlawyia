@@ -23,14 +23,20 @@ def test_patient_creation_scoring_retries_and_scoreboard(tmp_path):
         assert student.get("/scores").status_code == 403
         assert doctor.post("/doctor/workspace").status_code == 204
         assert doctor.post("/cases", json={**PATIENT, "age": True}).status_code == 422
-        created = doctor.post("/cases", json=PATIENT)
+        briefing = "Alex arrives for a fictional consultation about recurring symptoms."
+        created = doctor.post("/cases", json={**PATIENT, "public_briefing": briefing})
         assert created.status_code == 201
         case = created.json()
         assert {key: case[key] for key in ("name", "age", "gender")} == {
             key: PATIENT[key] for key in ("name", "age", "gender")
         }
         assert "disease" not in case
+        assert case["public_briefing"] == briefing
+        assert "disease_id" not in case
         assert case in student.get("/cases").json()["cases"]
+        roster = doctor.get("/doctor/cases").json()["cases"]
+        assert len(roster) == 1 and roster[0]["case_id"] == case["case_id"]
+        assert roster[0]["disease"] == "Hay fever" and roster[0]["disease_id"] > 0
         assert doctor.get("/scores").json() == []
 
         route = open_consultation(student, case["case_id"])
@@ -39,6 +45,8 @@ def test_patient_creation_scoring_retries_and_scoreboard(tmp_path):
         assert finished.status_code == 200
         result = finished.json()
         assert result["score"] == 100 and result["diagnosis_matched"] is True
+        assert result["patient_name"] == "Alex Reed"
+        assert result["guessed_disease"] == "HAY   fever"
         assert result["debrief"]["asked"][0]["topic"] == "complaint"
         assert "actual_disease" not in result
         assert student.get(route).json() == result

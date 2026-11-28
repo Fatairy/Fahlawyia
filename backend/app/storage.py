@@ -9,7 +9,7 @@ from uuid import uuid4
 from .cases import diagnosis_key
 from .catalog import seed_catalog
 from .debrief import build_consultation_feedback
-from .models import CaseFile, CaseSummary, Communication, ConsultationFeedback, Disease, NewTurn, ParticipantRole, RecordedTurn, ScoreEntry, Session, Symptom, Turn, TurnPair
+from .models import CaseFile, CaseSummary, Communication, ConsultationFeedback, Disease, DoctorCaseSummary, NewTurn, ParticipantRole, RecordedTurn, ScoreEntry, Session, Symptom, Turn, TurnPair
 from .patient import PatientReply
 
 
@@ -155,15 +155,24 @@ class SessionStore:
                 (case.case_id, workspace_id, case.disease_id, case.model_dump_json(exclude={"disease_id"}), now()),
             )
 
-    def published_cases(self, workspace_id: str | None = None) -> list[CaseSummary]:
-        query = "SELECT case_json FROM published_cases"
-        parameters = ()
-        if workspace_id is not None:
-            query += " WHERE workspace_id = ?"
-            parameters = (workspace_id,)
+    def published_cases(self) -> list[CaseSummary]:
         with self.connect() as connection:
-            rows = connection.execute(query + " ORDER BY created_at, case_id", parameters).fetchall()
+            rows = connection.execute("SELECT case_json FROM published_cases ORDER BY created_at, case_id")
             return [CaseSummary.model_validate_json(row["case_json"]) for row in rows]
+
+    def authored_cases(self, workspace_id: str) -> list[DoctorCaseSummary]:
+        with self.connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT case_json, disease_id FROM published_cases
+                WHERE workspace_id = ? ORDER BY created_at, case_id
+                """,
+                (workspace_id,),
+            )
+            return [
+                DoctorCaseSummary.model_validate_json(row["case_json"]).model_copy(update={"disease_id": row["disease_id"]})
+                for row in rows
+            ]
 
     def read_published_case(self, case_id: str) -> CaseFile | None:
         with self.connect() as connection:
@@ -359,7 +368,8 @@ class SessionStore:
         persisted = connection.execute(
             """
             SELECT consultation_feedback.feedback_json,
-                   model_communication_feedback.communication_feedback_json, session_scores.score
+                   model_communication_feedback.communication_feedback_json,
+                   session_scores.score, session_scores.guessed_disease
             FROM consultation_feedback
             LEFT JOIN model_communication_feedback USING (session_id)
             LEFT JOIN session_scores USING (session_id)
@@ -385,6 +395,7 @@ class SessionStore:
             consultation_feedback=feedback,
             score=score,
             diagnosis_matched=(score == 100) if score is not None else None,
+            guessed_disease=persisted["guessed_disease"] if persisted else None,
         )
 
 
