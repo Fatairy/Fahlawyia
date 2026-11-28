@@ -2,13 +2,18 @@ import logging
 import os
 from _thread import LockType
 from contextlib import asynccontextmanager
+from functools import partial
+from hashlib import sha256
 from pathlib import Path
 from threading import Lock
+from time import perf_counter
 from typing import Literal
+from uuid import UUID
 from weakref import WeakValueDictionary
 
 from fastapi import FastAPI, HTTPException, Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from .cases import build_patient_case, build_published_case, diagnosis_key
 from .debrief import coach_communication
@@ -33,10 +38,15 @@ from .models import (
 )
 from .patient import answer_turn
 from .storage import SessionConflict, SessionStore, UnknownSession
+from .voice import OpenAIVoice, VoiceConfig, VoiceProvider, VoiceUnavailable
+from .voice.patient_llm import select_voice_variants
+from .voice.personas import build_voice_instructions, pick_voice
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 FIXTURES_DIR = BACKEND_DIR / "fixtures"
 WORKSPACE_COOKIE = "vip_doctor_workspace"
+STARTER_CASE_ID = "spring-sneezing-v1"
+RECORDING_TYPES = {"audio/webm", "video/webm", "audio/ogg", "audio/mp4"}
 logger = logging.getLogger(__name__)
 
 
@@ -46,15 +56,23 @@ def create_app(
     patient_model: PatientModel | None = None,
     feedback_model: FeedbackModel | None = None,
     scenario_model: ScenarioModel | None = None,
+    voice: VoiceProvider | None = None,
 ) -> FastAPI:
     if db_path is None:
         db_path = Path(os.environ.get("VIP_DB_PATH", BACKEND_DIR / ".data" / "vip.sqlite3"))
     store = SessionStore(db_path)
-    starter = CaseFile.model_validate_json(
-        (FIXTURES_DIR / "cases" / "spring-sneezing-v1.json").read_text(encoding="utf-8")
-    )
-    if not {item.topic for item in starter.checklist} <= {fact.topic for fact in starter.facts.values()}:
-        raise ValueError("The case checklist refers to an unknown topic.")
+    if voice is None:
+        voice = OpenAIVoice(VoiceConfig.from_env())
+    max_audio_bytes = getattr(getattr(voice, "config", None), "max_audio_bytes", VoiceConfig.max_audio_bytes)
+    bundled_cases: dict[str, CaseFile] = {}
+    for path in sorted((FIXTURES_DIR / "cases").glob("*.json")):
+        case = CaseFile.model_validate_json(path.read_text(encoding="utf-8"))
+        if case.case_id in bundled_cases:
+            raise ValueError(f"Duplicate bundled case ID: {case.case_id}.")
+        if not {item.topic for item in case.checklist} <= {fact.topic for fact in case.facts.values()}:
+            raise ValueError(f"{case.case_id}: the checklist refers to an unknown topic.")
+        bundled_cases[case.case_id] = case
+    starter = bundled_cases[STARTER_CASE_ID]
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -67,7 +85,7 @@ def create_app(
     locks_guard = Lock()
 
     def get_case(case_id: str) -> CaseFile:
-        case = starter if case_id == starter.case_id else store.read_published_case(case_id)
+        case = bundled_cases.get(case_id) or store.read_published_case(case_id)
         if case is None:
             raise HTTPException(status_code=404, detail="Case not found.")
         return case
@@ -134,7 +152,12 @@ def create_app(
     @api.get("/cases", response_model_exclude_none=True)
     def cases() -> dict[Literal["cases"], list[CaseSummary]]:
         public_starter = CaseSummary.model_validate(starter.model_dump(exclude={"name"}))
-        return {"cases": [public_starter, *store.published_cases()]}
+        other_cases = [
+            CaseSummary.model_validate(case.model_dump())
+            for case in bundled_cases.values()
+            if case.case_id != STARTER_CASE_ID
+        ]
+        return {"cases": [public_starter, *other_cases, *store.published_cases()]}
 
     @api.post("/cases", response_model=CaseSummary, status_code=201, response_model_exclude_none=True)
     def create_patient(request: Request, body: NewPatient) -> CaseSummary:
@@ -219,15 +242,111 @@ def create_app(
             checklist=[GuideQuestion(topic=item.topic, question=item.question) for item in case.checklist],
         )
 
+    def patient_exchange(session_id: str, body: NewTurn, *, audio_sha256: str | None = None) -> TurnPair:
+        context = store.prepare_turn(session_id, body, audio_sha256=audio_sha256)
+        if isinstance(context, TurnPair):
+            return context
+        case = get_case(store.get(session_id).case_id)
+        model = patient_model
+        if model is None and voice.enabled:
+            model = partial(select_voice_variants, voice, case)
+        reply = answer_turn(case, body.text, context, model)
+        return store.append(session_id, body, reply, audio_sha256=audio_sha256)
+
     @api.post("/sessions/{session_id}/turns/text", response_model=TurnPair)
     def add_turn(session_id: str, body: NewTurn) -> TurnPair:
         with session_lock(session_id):
-            context = store.prepare_turn(session_id, body)
-            if isinstance(context, TurnPair):
-                return context
+            return patient_exchange(session_id, body)
+
+    def transcribe_turn(
+        session_id: str, client_turn_id: str, audio: bytes, content_type: str, response: Response,
+    ) -> TurnPair:
+        digest = sha256(audio).hexdigest()
+        with session_lock(session_id):
+            saved = store.prepare_audio_turn(session_id, client_turn_id, digest)
+            if saved is not None:
+                return saved
+            if not voice.enabled:
+                raise HTTPException(status_code=503, detail="Speech recognition is unavailable. Type your question instead.")
             case = get_case(store.get(session_id).case_id)
-            reply = answer_turn(case, body.text, context, patient_model)
-            return store.append(session_id, body, reply)
+            started = perf_counter()
+            try:
+                heard = voice.transcribe(audio, content_type, "", case.profile.language).strip()[:2000].strip()
+            except VoiceUnavailable as error:
+                raise HTTPException(status_code=503, detail="Speech recognition is unavailable. Type your question instead.") from error
+            if not heard:
+                raise HTTPException(status_code=422, detail="I did not catch that. Try again or type your question.")
+            heard_at = perf_counter()
+            pair = patient_exchange(session_id, NewTurn(client_turn_id=client_turn_id, text=heard), audio_sha256=digest)
+            stt_ms = (heard_at - started) * 1000
+            reply_ms = (perf_counter() - heard_at) * 1000
+            response.headers["Server-Timing"] = f"stt;dur={stt_ms:.0f}, patient;dur={reply_ms:.0f}"
+            logger.info("Voice turn timing: STT %.0f ms, patient %.0f ms", stt_ms, reply_ms)
+            return pair
+
+    @api.post("/sessions/{session_id}/turns/audio", response_model=TurnPair)
+    async def add_audio_turn(session_id: str, client_turn_id: UUID, request: Request, response: Response) -> TurnPair:
+        """Transcribe raw browser audio and save the exchange."""
+        content_type = request.headers.get("content-type", "").lower()
+        media_type, *parts = (part.strip() for part in content_type.split(";"))
+        parameters = {
+            key.strip(): value.strip(' "')
+            for key, _, value in (part.partition("=") for part in parts)
+        }
+        codecs = parameters.get("codecs")
+        if media_type not in RECORDING_TYPES or (media_type != "audio/mp4" and codecs not in (None, "opus")):
+            raise HTTPException(status_code=415, detail="Use WebM or Ogg with Opus, or MP4 audio.")
+        audio = bytearray()
+        async for chunk in request.stream():
+            if len(audio) + len(chunk) > max_audio_bytes:
+                raise HTTPException(status_code=413, detail="That recording is too long.")
+            audio.extend(chunk)
+        if len(audio) < 1500:
+            raise HTTPException(status_code=422, detail="The recording is too short. Hold the button and speak.")
+        return await run_in_threadpool(transcribe_turn, session_id, str(client_turn_id), bytes(audio), media_type, response)
+
+    @api.get("/sessions/{session_id}/turns/{turn_id}/speech", response_class=StreamingResponse)
+    def patient_speech(session_id: str, turn_id: str) -> StreamingResponse:
+        """Stream synthesized audio for a saved patient turn."""
+        session = store.get(session_id)
+        turn = next((turn for turn in session.turns if turn.turn_id == turn_id and turn.role == "patient"), None)
+        if turn is None:
+            raise HTTPException(status_code=404, detail="Patient turn not found.")
+        if not voice.enabled:
+            raise HTTPException(status_code=503, detail="Spoken replies are not configured.")
+        case = get_case(session.case_id)
+        stream = voice.stream_speech(turn.text, build_voice_instructions(case), pick_voice(case.profile))
+        try:
+            first = next(stream)
+        except (VoiceUnavailable, StopIteration) as error:
+            raise HTTPException(status_code=503, detail="Spoken replies are unavailable.") from error
+
+        def chunks():
+            try:
+                yield first
+                yield from stream
+            except VoiceUnavailable:
+                logger.warning("Speech synthesis stopped before completing.")
+            finally:
+                if close := getattr(stream, "close", None):
+                    close()
+
+        return StreamingResponse(chunks(), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+    @api.get("/voice/models")
+    def voice_models() -> dict:
+        """Report access to the configured provider models."""
+        check = getattr(voice, "available_models", None)
+        if not voice.enabled or check is None:
+            raise HTTPException(status_code=503, detail="Voice models are not configured.")
+        try:
+            return check()
+        except VoiceUnavailable as error:
+            raise HTTPException(status_code=503, detail="Could not check voice model access.") from error
+
+    @api.get("/voice/status")
+    def voice_status() -> dict:
+        return {"enabled": voice.enabled, **voice.usage()}
 
     @api.post("/sessions/{session_id}/finish", response_model=Session, response_model_by_alias=False)
     def finish_session(session_id: str, body: DiagnosisSubmission | None = None) -> Session:

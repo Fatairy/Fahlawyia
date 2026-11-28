@@ -51,6 +51,10 @@ class SessionStore:
                     """
                 )
 
+            turn_columns = {column["name"] for column in connection.execute("PRAGMA table_info(turns)")}
+            if "audio_sha256" not in turn_columns:
+                connection.execute("ALTER TABLE turns ADD COLUMN audio_sha256 TEXT")
+
             case_columns = {column["name"] for column in connection.execute("PRAGMA table_info(published_cases)")}
             if "disease_id" not in case_columns:
                 connection.execute("ALTER TABLE published_cases ADD COLUMN disease_id INTEGER REFERENCES diseases(disease_id)")
@@ -168,9 +172,17 @@ class SessionStore:
             ).fetchone()
             return CaseFile.model_validate_json(row["case_json"]).model_copy(update={"disease_id": row["disease_id"]}) if row else None
 
-    def prepare_turn(self, session_id: str, request: NewTurn) -> TurnPair | list[Turn]:
+    def prepare_audio_turn(self, session_id: str, client_turn_id: str, audio_sha256: str) -> TurnPair | None:
         with self.connect() as connection:
-            existing = self._existing_or_active(connection, session_id, request)
+            return self._existing_or_active(connection, session_id, client_turn_id, audio_sha256=audio_sha256)
+
+    def prepare_turn(
+        self, session_id: str, request: NewTurn, *, audio_sha256: str | None = None,
+    ) -> TurnPair | list[Turn]:
+        with self.connect() as connection:
+            existing = self._existing_or_active(
+                connection, session_id, request.client_turn_id, text=request.text, audio_sha256=audio_sha256,
+            )
             if existing is not None:
                 return existing
 
@@ -180,9 +192,13 @@ class SessionStore:
             ).fetchall()
             return [Turn.model_validate(dict(row)) for row in reversed(rows)]
 
-    def append(self, session_id: str, request: NewTurn, reply: PatientReply) -> TurnPair:
+    def append(
+        self, session_id: str, request: NewTurn, reply: PatientReply, *, audio_sha256: str | None = None,
+    ) -> TurnPair:
         with self.connect(write=True) as connection:
-            existing = self._existing_or_active(connection, session_id, request)
+            existing = self._existing_or_active(
+                connection, session_id, request.client_turn_id, text=request.text, audio_sha256=audio_sha256,
+            )
             if existing is not None:
                 return existing
 
@@ -208,7 +224,7 @@ class SessionStore:
                 client_turn_id=request.client_turn_id,
                 revealed_patient_fact_ids=reply.fact_ids,
             )
-            self._insert_turn(connection, session_id, student)
+            self._insert_turn(connection, session_id, student, audio_sha256=audio_sha256)
             self._insert_turn(connection, session_id, patient)
             return TurnPair(student_turn=student, patient_turn=patient)
 
@@ -275,7 +291,8 @@ class SessionStore:
             return self._read(connection, session_id)
 
     def _existing_or_active(
-        self, connection: sqlite3.Connection, session_id: str, request: NewTurn
+        self, connection: sqlite3.Connection, session_id: str, client_turn_id: str, *,
+        text: str | None = None, audio_sha256: str | None = None,
     ) -> TurnPair | None:
         session = self._session_row(connection, session_id)
         rows = connection.execute(
@@ -284,32 +301,34 @@ class SessionStore:
             WHERE session_id = ? AND client_turn_id = ?
             ORDER BY seq
             """,
-            (session_id, request.client_turn_id),
+            (session_id, client_turn_id),
         ).fetchall()
         if rows:
-            student, patient = map(self._decode_turn, rows)
-            if student.text != request.text:
+            student_row, patient_row = rows
+            if student_row["audio_sha256"] != audio_sha256 or (
+                audio_sha256 is None and student_row["text"] != text
+            ):
                 raise SessionConflict("This request ID already belongs to a different message.")
-            return TurnPair(student_turn=student, patient_turn=patient)
+            return TurnPair(student_turn=self._decode_turn(student_row), patient_turn=self._decode_turn(patient_row))
         if session["finished_at"]:
             raise SessionConflict("This consultation has already finished.")
         return None
 
     @staticmethod
     def _insert_turn(
-        connection: sqlite3.Connection, session_id: str, turn: RecordedTurn
+        connection: sqlite3.Connection, session_id: str, turn: RecordedTurn, *, audio_sha256: str | None = None,
     ) -> None:
         connection.execute(
             """
             INSERT INTO turns (
                 turn_id, session_id, seq, role, text, created_at, client_turn_id,
-                topics_asked_about_json, revealed_patient_fact_ids_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                topics_asked_about_json, revealed_patient_fact_ids_json, audio_sha256
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 turn.turn_id, session_id, turn.seq, turn.role, turn.text, turn.created_at,
                 turn.client_turn_id, json.dumps(turn.topics_asked_about),
-                json.dumps(turn.revealed_patient_fact_ids),
+                json.dumps(turn.revealed_patient_fact_ids), audio_sha256,
             ),
         )
 

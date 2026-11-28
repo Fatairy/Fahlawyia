@@ -26,6 +26,7 @@ export type Session = {
   session_id: string;
   case_id: string;
   status: "active" | "finished";
+  language?: "en" | "de";
   turns: Turn[];
   debrief_status: "not_started" | "checklist" | "ready";
   debrief: Debrief | null;
@@ -38,7 +39,7 @@ export type Session = {
   }[];
 };
 
-type Exchange = { student_turn: Turn; patient_turn: Turn };
+export type Exchange = { student_turn: Turn; patient_turn: Turn };
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch("/api" + path, { cache: "no-store", ...options });
@@ -68,6 +69,16 @@ export const api = {
   exchange: (id: string, clientTurnId: string, text: string) =>
     post<Exchange>(sessionPath(id) + "/turns/text", { client_turn_id: clientTurnId, text }),
   finish: (id: string) => post<Session>(sessionPath(id) + "/finish"),
+  // The recording goes up as the raw request body; the server transcribes it and answers.
+  audioExchange: (id: string, clientTurnId: string, recording: Blob) =>
+    request<Exchange>(sessionPath(id) + "/turns/audio?client_turn_id=" + encodeURIComponent(clientTurnId), {
+      method: "POST",
+      headers: { "Content-Type": recording.type || "audio/webm" },
+      body: recording,
+    }),
+  // Streams MP3 while it is generated, so playback starts before synthesis finishes.
+  speechUrl: (id: string, turnId: string) =>
+    "/api" + sessionPath(id) + "/turns/" + encodeURIComponent(turnId) + "/speech",
 };
 
 export function readableError(error: unknown): string {

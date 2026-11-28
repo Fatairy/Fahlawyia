@@ -13,6 +13,8 @@ UNCERTAINTY = "I'm not sure."
 SOCIAL_REPLY = "Hi. Go ahead."
 POLITE_LEAD_IN = re.compile(r"^(?:please )?(?:(?:could|can|would) you tell me )?")
 QUESTION_START = re.compile(r"^(?:what|when|where|why|who|how|do|does|did|is|are|was|were|have|has|can|could|any|tell me)\b")
+GERMAN_QUESTION_START = re.compile(r"^(?:was|wie|wann|wo|warum|seit wann|haben|hatten|gibt|nehmen|sind|ist|können|macht|wird)\b")
+GERMAN_GREETING = {"hallo", "guten morgen", "guten tag", "guten abend"}
 
 
 @dataclass(frozen=True)
@@ -24,7 +26,7 @@ class PatientReply:
 
 def normalize(text: str) -> str:
     text = text.casefold().replace("’", "'")
-    return " ".join(re.sub(r"[^a-z0-9' ]", " ", text).split())
+    return " ".join(re.sub(r"[^\w' ]|_", " ", text).split())
 
 
 def question_key(text: str) -> str:
@@ -37,6 +39,9 @@ def answer_turn(
     recent_turns: list[Turn],
     patient_model: PatientModel | None = None,
 ) -> PatientReply:
+    german = case.profile.language == "de"
+    clarification = "Wie meinen Sie das?" if german else CLARIFICATION
+    question_start = GERMAN_QUESTION_START if german else QUESTION_START
     aliases = {
         normalize(alias): fact_id
         for fact_id, fact in case.facts.items()
@@ -45,13 +50,14 @@ def answer_turn(
     question = question_key(text)
     fact_ids = [aliases[question]] if question in aliases else []
     if not fact_ids:
-        clauses = re.split(r"\?\s+|,?\s+and\s+", text.strip(), flags=re.IGNORECASE)
+        clause_separator = r"\?\s+|,?\s+und\s+" if german else r"\?\s+|,?\s+and\s+"
+        clauses = re.split(clause_separator, text.strip(), flags=re.IGNORECASE)
         if len(clauses) == 2:
             first, second = (aliases.get(question_key(clause)) for clause in clauses)
             if first and second:
                 fact_ids = list(dict.fromkeys([first, second]))
 
-    if not fact_ids and (QUESTION_START.match(question) or text.rstrip().endswith("?")):
+    if not fact_ids and (question_start.match(question) or text.rstrip().endswith("?")):
         words = f" {question} "
         matches = [
             fact_id for fact_id, fact in case.facts.items()
@@ -60,7 +66,7 @@ def answer_turn(
         if len(matches) <= 2:
             fact_ids = matches
         else:
-            return PatientReply(CLARIFICATION, [], [])
+            return PatientReply(clarification, [], [])
 
     if fact_ids:
         facts = {fact_id: case.facts[fact_id] for fact_id in fact_ids}
@@ -72,13 +78,15 @@ def answer_turn(
             fact_ids=fact_ids,
         )
 
+    if german and question in GERMAN_GREETING:
+        return PatientReply("Hallo. Fragen Sie ruhig.", [], [])
     if question in {"hi", "hello", "good morning", "good afternoon"}:
         return PatientReply(SOCIAL_REPLY, [], [])
     if question in {"what about that", "what do you mean by that", "can you be more specific"}:
-        return PatientReply(CLARIFICATION, [], [])
+        return PatientReply(clarification, [], [])
     if text.rstrip().endswith("?"):
-        return PatientReply(UNCERTAINTY, [], [])
-    return PatientReply(CLARIFICATION, [], [])
+        return PatientReply("Das weiß ich nicht." if german else UNCERTAINTY, [], [])
+    return PatientReply(clarification, [], [])
 
 
 def select_variants(

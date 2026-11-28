@@ -39,7 +39,7 @@ class DiseaseSymptoms(BaseModel):
 class Fact(BaseModel):
     topic: str
     line: str
-    aliases: list[str]
+    aliases: list[str] = Field(default_factory=list)
     variants: list[str] = Field(default_factory=list)
     match_terms: list[str] = Field(default_factory=list)
 

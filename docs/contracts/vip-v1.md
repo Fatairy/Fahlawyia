@@ -26,9 +26,9 @@ Text input remains a nonblank string of at most 2,000 characters after trimming.
 
 Choose `doctor` or `student` when starting a session. Omit `participant_role` to start a student session. Existing sessions use the student role. The guide checks the saved role and returns `403` for a student session, even if a caller sends a different role in the URL. The guide is read-only and contains `case_id`, `title`, `findings` with topic and text, and `checklist` with topic and question. Role selection applies to this fictional training session.
 
-## Voice interface for issues #4 and #5
+## Voice API
 
-Implement and test the routes below against the fixtures. The current text starter exposes the routes above.
+Voice uses the same session, transcript, and feedback as typed turns. [Voice setup and offline tests](../voice.md)
 
 ### Submit one recording
 
@@ -39,13 +39,13 @@ Content-Type: audio/webm;codecs=opus
 <raw WebM/Opus bytes>
 ```
 
-- Send the recording as the request body. The audio request ID is a UUID in the query. The media type is `audio/webm`, with an optional `codecs=opus` parameter. Other media types or an explicitly unsupported codec receive `415`.
+- Send the recording as the request body and a UUID as the query parameter. The API accepts WebM and Ogg with optional `codecs=opus`, plus MP4 audio from browsers such as Safari. Unsupported media types and non-Opus WebM or Ogg receive `415`.
 - The browser caps capture at 15 seconds. The API enforces an inclusive limit of 512 KiB (524,288 bytes) as it reads the body.
 - Transcribe the recording, pass the final text into the same patient engine as typed text, and save the student and patient turns atomically. Return `200` with the same `TurnPair` shape as a typed turn. The student turn contains the final transcript.
 - A request ID belongs to one submission within a session. Replaying the same valid payload and input kind with the same ID returns the saved pair, including after Finish, without another transcription, model call, or turn write. A changed payload or input kind under the same ID receives `409`. Audio identity uses the original recording bytes. Text identity uses the trimmed text.
 - A failed recording, transcription, or commit creates zero turns. Confirm the failure before resubmitting the question in another input mode with a fresh ID. On an uncertain network result, retry the same submission with its existing ID or reload the session.
 
-Example to use once the audio endpoint is implemented. Set `VIP_SESSION` to the ID returned by POST sessions.
+Set `VIP_SESSION` to the ID returned by POST sessions.
 
 ```sh
 VIP_API=http://127.0.0.1:8000

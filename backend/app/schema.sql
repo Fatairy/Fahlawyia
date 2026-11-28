@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS turns (
     text TEXT NOT NULL,
     created_at TEXT NOT NULL,
     client_turn_id TEXT,
+    audio_sha256 TEXT,
     topics_asked_about_json TEXT NOT NULL,
     revealed_patient_fact_ids_json TEXT NOT NULL,
     UNIQUE (session_id, seq),

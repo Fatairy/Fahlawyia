@@ -16,7 +16,7 @@ def test_text_session_is_selective_evidence_linked_and_durable(tmp_path):
     db_path = tmp_path / "vip.sqlite3"
     with TestClient(create_app(db_path)) as client:
         assert client.get("/health").json() == {"status": "ok"}
-        case = client.get("/cases").json()["cases"][0]
+        case = next(c for c in client.get("/cases").json()["cases"] if c["case_id"] == CASE_ID)
         assert set(case) == {"case_id", "title", "public_briefing"}
         created = client.post("/sessions", json={"case_id": CASE_ID})
         assert created.status_code == 201
@@ -211,6 +211,7 @@ def test_legacy_database_keeps_finished_checklist(tmp_path):
             DROP TABLE model_communication_feedback;
             ALTER TABLE consultation_feedback RENAME TO debriefs;
             ALTER TABLE debriefs RENAME COLUMN feedback_json TO payload_json;
+            ALTER TABLE turns DROP COLUMN audio_sha256;
             ALTER TABLE turns RENAME COLUMN topics_asked_about_json TO topic_ids_json;
             ALTER TABLE turns RENAME COLUMN revealed_patient_fact_ids_json TO fact_ids_json;
         """)

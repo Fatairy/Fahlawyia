@@ -1,0 +1,166 @@
+{
+  "case_id": "walter-swollen-ankles-v1",
+  "title": "The long wait (angry older man)",
+  "public_briefing": "Walter Brandt, 74, a retired toolmaker, has been kept waiting 90 minutes and is furious. He has come about his swollen ankles. Take a history, and deal with his mood.",
+  "opening_line": "Ninety minutes. Ninety minutes I sat out there. I hope this is worth it.",
+  "persona": "Walter Brandt, 74, fictional. Retired toolmaker, a widower for three years, lives alone in a second-floor flat with no lift. Proud, impatient and blunt, and feels brushed off by doctors and by the system. Underneath he is lonely and frightened of ending up in a care home, which he never says outright.",
+  "profile": {
+    "name": "Walter Brandt",
+    "age": 74,
+    "gender": "male",
+    "language": "en",
+    "occupation": "retired toolmaker",
+    "personality": [
+      "angry",
+      "vague_elderly"
+    ],
+    "emotional_state": "furious about the 90 minute wait and expecting to be dismissed, with fear underneath",
+    "situation": "A crowded GP practice on a Monday morning. His daughter drove him in and is waiting outside. This is his third visit in two years and he feels nobody listens.",
+    "accent": "older Bavarian-tinged English speaker"
+  },
+  "facts": {
+    "complaint": {
+      "topic": "complaint",
+      "line": "My ankles and feet have swollen up. My shoes do not fit any more.",
+      "aliases": [
+        "What brings you in?",
+        "What brings you in today?",
+        "How can I help?",
+        "What is bothering you?"
+      ],
+      "variants": [
+        "My feet and ankles are swollen. I can’t even get my shoes on properly anymore."
+      ]
+    },
+    "onset": {
+      "topic": "timing",
+      "line": "It began about two months ago, slowly. It is worse in the evening and a bit better after a night in bed.",
+      "aliases": [
+        "When did it start?",
+        "When did you first notice the swelling?",
+        "When is it worse?"
+      ]
+    },
+    "both_legs": {
+      "topic": "character",
+      "line": "Both legs are swollen up to the shins, the same on each side. It leaves a dent when I press it. There is no pain, no redness and no sores.",
+      "aliases": [
+        "Is the swelling in both legs, and does it dent?",
+        "Is the swelling in both legs?",
+        "Does the swelling dent when you press on it?"
+      ]
+    },
+    "breathless": {
+      "topic": "breathlessness",
+      "line": "I get out of breath on the stairs to my flat, much more than last year. I have to stop on the landing.",
+      "aliases": [
+        "Are you breathless?",
+        "Do you get short of breath?",
+        "Do you get breathless on stairs?"
+      ]
+    },
+    "orthopnoea": {
+      "topic": "breathlessness",
+      "line": "I sleep propped up on three pillows now, and once or twice a week I wake up gasping and have to sit at the window.",
+      "aliases": [
+        "Do you sleep propped up or wake gasping?",
+        "How many pillows do you use?",
+        "Do you wake up gasping?"
+      ]
+    },
+    "cough": {
+      "topic": "associated",
+      "line": "I have a dry cough at night. No fever, no chest pain, nothing coughed up.",
+      "aliases": [
+        "Have you had a cough?",
+        "Have you had any fever?"
+      ]
+    },
+    "weight": {
+      "topic": "associated",
+      "line": "I have put on about four kilos in a month, even though I eat less because I am not hungry.",
+      "aliases": [
+        "Has your weight changed?",
+        "Have you gained weight?"
+      ]
+    },
+    "urine": {
+      "topic": "associated",
+      "line": "I pass less urine than before and get up once or twice at night. No burning and no blood.",
+      "aliases": [
+        "Has your urination changed?",
+        "Are you passing less urine?",
+        "Do you get up to urinate at night?"
+      ]
+    },
+    "heart_history": {
+      "topic": "past_history",
+      "line": "I had a heart attack six years ago and have a stent. I also have high blood pressure.",
+      "aliases": [
+        "Have you had heart problems before?",
+        "Do you have a history of heart problems?",
+        "Have you ever had a heart attack?"
+      ]
+    },
+    "medication": {
+      "topic": "medication",
+      "line": "I take a blood thinner, a cholesterol tablet and a blood-pressure tablet. I stopped the water tablet three months ago because it made me run to the toilet all the time, and I never told the doctor.",
+      "aliases": [
+        "What medicines do you take, and have you stopped any?",
+        "What medicines do you take?",
+        "Have you stopped taking any medicine?"
+      ],
+      "variants": [
+        "A blood thinner, a cholesterol pill and one for blood pressure. I stopped the water pills three months ago. They had me running to the toilet all day, and I never told the doctor."
+      ]
+    },
+    "smoking": {
+      "topic": "smoking",
+      "line": "I gave up smoking after the heart attack, after forty years of a packet a day. I have a beer or two at weekends.",
+      "aliases": [
+        "Do you smoke?",
+        "Have you ever smoked?",
+        "Do you drink alcohol?"
+      ]
+    },
+    "diet": {
+      "topic": "lifestyle",
+      "line": "I eat mostly tinned soup, sausage and ready meals since my wife died. I do not cook much.",
+      "aliases": [
+        "What is your diet like?",
+        "What do you usually eat?"
+      ]
+    },
+    "social": {
+      "topic": "social",
+      "line": "I live alone on the second floor, no lift, and my daughter helps with the shopping. I do not want to move into a home, so do not even suggest it.",
+      "aliases": [
+        "How are you managing at home?",
+        "Do you live alone?",
+        "Who helps you at home?"
+      ]
+    }
+  },
+  "checklist": [
+    {
+      "topic": "character",
+      "question": "Is the swelling in both legs, and does it dent?"
+    },
+    {
+      "topic": "breathlessness",
+      "question": "Are you breathless, and do you sleep propped up or wake gasping?"
+    },
+    {
+      "topic": "medication",
+      "question": "What medicines do you take, and have you stopped any?"
+    },
+    {
+      "topic": "past_history",
+      "question": "Have you had heart problems before?"
+    },
+    {
+      "topic": "social",
+      "question": "How are you managing at home?"
+    }
+  ]
+}
