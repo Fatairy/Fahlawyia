@@ -1,8 +1,8 @@
 # Doctor setup and student practice
 
-On the start page, choose **Doctor** and then **Set up cases**. Write a title, a briefing the student can see, the fictional patient’s background and personality, and the presenting complaint. Add at least one private case fact. Give it a topic such as Onset or Work impact. Related search terms are optional. The form uses facts and topics. Students ask their own questions during the consultation.
+The doctor workspace API supports the case setup flow. Open a workspace, then submit a title, a briefing the student can see, the fictional patient’s background and personality, the presenting complaint, and the private case facts. Each fact has a topic and optional related terms. Students ask their own questions during the consultation.
 
-Select **Publish case** to add it to the student case list. The doctor workspace lists the cases published from that browser workspace. Published cases remain available after a restart. A student interview keeps the case ID that was selected at Start.
+On successful publication, refresh the public case list to show the new case. The doctor workspace lists cases published from that browser workspace. Published cases remain available after a restart. A student interview keeps the case ID selected at Start.
 
 ## Endpoints
 

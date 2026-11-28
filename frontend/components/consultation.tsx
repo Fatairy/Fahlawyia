@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, readableError, type Session } from "../lib/api";
-import { DoctorCaseGuide } from "./doctor-case-guide";
 import { Transcript } from "./transcript";
 
 export function Consultation({ id }: { id: string }) {
@@ -68,37 +67,31 @@ export function Consultation({ id }: { id: string }) {
     <>
       <section className="page-intro compact">
         <h1>Consultation</h1>
-        <p>
-          {session && (session.participant_role === "doctor" ? "Doctor session · " : "Student session · ")}
-          Ask the simulated patient one question at a time.
-        </p>
+        <p>Ask one question at a time. Use fictional information throughout the exercise.</p>
       </section>
       {session ? (
-        <div className="consultation-layout">
-          {session.participant_role === "doctor" && <DoctorCaseGuide key={id} id={id} />}
-          <section className="panel">
-            <h2>Transcript</h2>
-            <Transcript turns={session.turns} />
-            {session.status === "finished" ? (
-              <Link className="button" href={"/debrief/" + id}>Open debrief</Link>
-            ) : (
-              <form className="composer" onSubmit={send}>
-                <label htmlFor="question">Your question</label>
-                <textarea id="question" rows={2} maxLength={2000} value={text}
-                  onChange={(event) => setText(event.target.value)} disabled={busy !== null} />
-                <div className="button-row">
-                  <button type="submit" disabled={!text.trim() || busy !== null}>
-                    {busy === "send" ? "Sending…" : "Send question"}
-                  </button>
-                  <button className="secondary" type="button" onClick={finish}
-                    disabled={busy !== null || !session.turns.some((turn) => turn.role === "student")}>
-                    {busy === "finish" ? "Finishing…" : "Finish consultation"}
-                  </button>
-                </div>
-              </form>
-            )}
-          </section>
-        </div>
+        <section className="panel">
+          <h2>Transcript</h2>
+          <Transcript turns={session.turns} />
+          {session.status === "finished" ? (
+            <Link className="button" href={"/debrief/" + id}>Open debrief</Link>
+          ) : (
+            <form className="composer" onSubmit={send}>
+              <label htmlFor="question">Your question</label>
+              <textarea id="question" rows={2} maxLength={2000} value={text}
+                onChange={(event) => setText(event.target.value)} disabled={busy !== null} />
+              <div className="button-row">
+                <button type="submit" disabled={!text.trim() || busy !== null}>
+                  {busy === "send" ? "Sending…" : "Send question"}
+                </button>
+                <button className="secondary" type="button" onClick={finish}
+                  disabled={busy !== null || !session.turns.some((turn) => turn.role === "student")}>
+                  {busy === "finish" ? "Finishing…" : "Finish consultation"}
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
       ) : !error && <p role="status">Loading consultation…</p>}
       {error && <p className="error" role="alert">{error}</p>}
     </>

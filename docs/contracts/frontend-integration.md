@@ -7,7 +7,7 @@ Use relative `/api` URLs in browser code. Next.js proxies them to FastAPI. Run t
 The current `frontend/lib/api.ts` exports the calls below. Generate a new ID when the learner starts a new submission. Retain that ID while retrying the same text.
 
 ```ts
-const session = await api.start("spring-sneezing-v1", "student");
+const session = await api.start("spring-sneezing-v1");
 const requestId = crypto.randomUUID();
 const pair = await api.exchange(session.session_id, requestId, "What sets it off?");
 const saved = await api.session(session.session_id, new AbortController().signal);
@@ -15,8 +15,6 @@ const finished = await api.finish(session.session_id);
 ```
 
 Append the student and patient turns from `pair` by `turn_id` and display them in `seq` order. The session GET response supplies the saved transcript after reload. Use the debrief evidence IDs to link each observation to the matching transcript turn. Prefer `display_text` for an elicited fact, with the cited patient turn as a fallback for older sessions. A debrief may be null, so check that it exists before reading its fields.
-
-Once the session loads, use its saved `participant_role` to decide whether to show the doctor guide. For a doctor session, call `api.caseGuide(session.session_id, signal)` when the guide opens. The server returns `403` for a student session.
 
 ## Mock responses during development
 

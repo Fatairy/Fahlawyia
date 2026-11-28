@@ -3,9 +3,30 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, readableError, type Session } from "../lib/api";
-import { topicLabel } from "../lib/topics";
-import { DoctorCaseGuide } from "./doctor-case-guide";
 import { Transcript } from "./transcript";
+
+const labels: Record<string, string> = {
+  complaint: "Presenting complaint",
+  timing: "Onset",
+  triggers: "Triggers",
+  remedies: "Remedies tried",
+  eye_symptoms: "Eye symptoms",
+  previous_episodes: "Previous episodes",
+  daily_impact: "Impact on daily activities",
+  nasal: "Sneezing and runny nose",
+  onset: "Symptoms began three weeks ago",
+  park: "Symptoms worsen while cycling through the park",
+  eyes: "Itchy and watery eyes",
+  no_remedy: "No remedies tried",
+  no_fever: "No fever",
+  no_wheeze: "No wheezing",
+  previous_spring: "Similar symptoms last spring",
+  impact: "Interruptions while cycling to work",
+};
+
+function label(value: string): string {
+  return labels[value] ?? value.replaceAll("_", " ");
+}
 
 export function DebriefView({ id }: { id: string }) {
   const [session, setSession] = useState<Session | null>(null);
@@ -49,7 +70,7 @@ export function DebriefView({ id }: { id: string }) {
             {debrief.asked.length ? (
               <ul className="evidence-list">
                 {debrief.asked.map(({ topic, student_turn_ids }) => (
-                  <li key={topic}>{topicLabel(topic)} <span className="evidence-links">{evidence(student_turn_ids)}</span></li>
+                  <li key={topic}>{label(topic)} <span className="evidence-links">{evidence(student_turn_ids)}</span></li>
                 ))}
               </ul>
             ) : <p>No matching questions recorded.</p>}
@@ -58,15 +79,9 @@ export function DebriefView({ id }: { id: string }) {
             <h2>Facts you elicited</h2>
             {debrief.elicited.length ? (
               <ul className="evidence-list">
-                {debrief.elicited.map(({ fact, patient_turn_ids, display_text }) => {
-                  const citedReply = session.turns.find((turn) => patient_turn_ids.includes(turn.turn_id));
-                  return (
-                    <li key={fact}>
-                      {display_text ?? citedReply?.text ?? topicLabel(fact)}{" "}
-                      <span className="evidence-links">{evidence(patient_turn_ids)}</span>
-                    </li>
-                  );
-                })}
+                {debrief.elicited.map(({ fact, patient_turn_ids }) => (
+                  <li key={fact}>{label(fact)} <span className="evidence-links">{evidence(patient_turn_ids)}</span></li>
+                ))}
               </ul>
             ) : <p>No case facts were elicited.</p>}
           </section>
@@ -79,7 +94,7 @@ export function DebriefView({ id }: { id: string }) {
                   const note = source?.notes?.find((item) => item.id === teaching_ref?.[1]);
                   return (
                     <li key={topic}>
-                      <span>{question ?? topicLabel(topic)}</span>
+                      <span>{question}</span>
                       {note && <p className="note">{note.text}</p>}
                       {source && <a className="source-link" href={source.url}>{source.title} · {source.publisher}</a>}
                     </li>
@@ -105,7 +120,6 @@ export function DebriefView({ id }: { id: string }) {
               );
             })}
           </section>
-          {session.participant_role === "doctor" && <DoctorCaseGuide key={id} id={id} />}
           <section className="panel full-width">
             <h2>Saved transcript</h2>
             <Transcript turns={session.turns} />
