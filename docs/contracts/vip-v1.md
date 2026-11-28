@@ -10,12 +10,21 @@ The browser calls Next.js at `/api/…`. Next strips `/api` and forwards to Fast
 |---|---|---|
 | GET `/api/health` | — | `200` with `{"status":"ok"}` |
 | GET `/api/cases` | — | `200` with a `cases` array. Each entry contains `case_id`, `title`, and `public_briefing`. |
-| POST `/api/sessions` | JSON `{"case_id":"spring-sneezing-v1"}` | `201 Session`, including the saved patient opener |
+| POST `/api/sessions` | JSON case ID and optional `participant_role` | `201 Session`, including the saved patient opener |
 | GET `/api/sessions/{id}` | — | `200 Session` |
+| GET `/api/sessions/{id}/case-guide` | A saved doctor session ID | `200 CaseGuide` with findings and questions |
 | POST `/api/sessions/{id}/turns/text` | JSON `{"client_turn_id":"…","text":"…"}` | `200 TurnPair` |
 | POST `/api/sessions/{id}/finish` | Empty body | `200 Session` with the frozen transcript and available debrief |
 
 Text input remains a nonblank string of at most 2,000 characters after trimming. Existing text clients can use any nonblank request ID of at most 128 characters after trimming. Browser clients can generate a UUID. Finish requires a completed learner exchange and is safe to repeat.
+
+### Choose a demo role
+
+```json
+{"case_id":"spring-sneezing-v1","participant_role":"doctor"}
+```
+
+Choose `doctor` or `student` when starting a session. Omit `participant_role` to start a student session. Existing sessions use the student role. The guide checks the saved role and returns `403` for a student session, even if a caller sends a different role in the URL. The guide is read-only and contains `case_id`, `title`, `findings` with topic and text, and `checklist` with topic and question. Role selection applies to this fictional training session.
 
 ## Voice interface for issues #4 and #5
 
@@ -80,7 +89,7 @@ Application errors use FastAPI’s JSON envelope `{"detail":"Readable reason"}`.
 
 A `TurnPair` has `student_turn` and `patient_turn`. Each `Turn` contains `turn_id`, `seq`, `role`, `text`, `created_at`, and `client_turn_id`. Role is `student` or `patient`. An exchange has adjacent sequence numbers and the same request ID on both turns. The opening has role `patient` and a null request ID. Server IDs are UUID strings. Timestamps are ISO 8601 in UTC. Compare parsed timestamps across clients so `Z` and `+00:00` represent the same instant.
 
-A `Session` contains `session_id`, `case_id`, `status`, `created_at`, nullable `finished_at`, ordered `turns`, `debrief_status`, nullable `debrief`, and `sources`. An active session has an empty source list and a null debrief. Public case and turn shapes exclude hidden facts and internal disclosure metadata. After Finish, display optional `debrief.elicited[].display_text` or use the cited patient turn for legacy responses. Preserve the exact IDs in `asked[].student_turn_ids`, `elicited[].patient_turn_ids`, and `communication.*.turn_id` for transcript links. A non-null `teaching_ref` is a two-element JSON array of source ID and note ID.
+A `Session` contains `session_id`, `case_id`, `participant_role`, `status`, `created_at`, nullable `finished_at`, ordered `turns`, `debrief_status`, nullable `debrief`, and `sources`. An active session has an empty source list and a null debrief. A human question uses the existing `student` turn role in both modes. The session’s `participant_role` determines access to the guide. Public case and turn shapes exclude hidden facts and internal disclosure metadata. After Finish, display optional `debrief.elicited[].display_text` or use the cited patient turn for legacy responses. Preserve the exact IDs in `asked[].student_turn_ids`, `elicited[].patient_turn_ids`, and `communication.*.turn_id` for transcript links. A non-null `teaching_ref` is a two-element JSON array of source ID and note ID.
 
 | Session status | Debrief status | Meaning |
 |---|---|---|

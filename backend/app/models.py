@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, StringConstraints
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 RequestID = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 TeachingReference = tuple[str, str]
+ParticipantRole = Literal["student", "doctor"]
 
 
 class CaseSummary(BaseModel):
@@ -22,11 +23,12 @@ class Fact(BaseModel):
     line: str
     aliases: list[str]
     variants: list[str] = Field(default_factory=list)
+    match_terms: list[str] = Field(default_factory=list)
 
 
 class ChecklistItem(BaseModel):
     topic: str
-    question: str
+    question: str | None = None
     teaching_ref: TeachingReference | None = None
 
 
@@ -36,6 +38,23 @@ class CaseFile(CaseSummary):
     voice_direction: str
     facts: dict[str, Fact]
     checklist: list[ChecklistItem]
+
+
+class GuideFinding(BaseModel):
+    topic: str
+    text: str
+
+
+class GuideQuestion(BaseModel):
+    topic: str
+    question: str | None = None
+
+
+class CaseGuide(BaseModel):
+    case_id: str
+    title: str
+    findings: list[GuideFinding]
+    checklist: list[GuideQuestion]
 
 
 class SourceNote(BaseModel):
@@ -53,6 +72,25 @@ class Source(BaseModel):
 
 class NewSession(BaseModel):
     case_id: str
+    participant_role: ParticipantRole = "student"
+
+
+CaseTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+TopicName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+class NewCaseFact(BaseModel):
+    topic: TopicName
+    detail: Text
+    terms: list[TopicName] = Field(default_factory=list, max_length=12)
+
+
+class NewCase(BaseModel):
+    title: CaseTitle
+    public_briefing: Text
+    persona: Text
+    presenting_complaint: Text
+    facts: list[NewCaseFact] = Field(min_length=1, max_length=20)
 
 
 class NewTurn(BaseModel):
@@ -111,6 +149,7 @@ class Debrief(BaseModel):
 class Session(BaseModel):
     session_id: str
     case_id: str
+    participant_role: ParticipantRole
     status: Literal["active", "finished"]
     created_at: str
     finished_at: str | None = None

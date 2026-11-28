@@ -5,18 +5,33 @@ from pathlib import Path
 from threading import Lock
 from weakref import WeakValueDictionary
 
-from fastapi import FastAPI, HTTPException, Request, status
+from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import TypeAdapter
 
+from .cases import build_published_case
 from .debrief import coach_communication
 from .llm import FeedbackModel, PatientModel, load_feedback_model, load_patient_model
-from .models import CaseFile, CaseList, CaseSummary, NewSession, NewTurn, Session, Source, TurnPair
+from .models import (
+    CaseFile,
+    CaseGuide,
+    CaseList,
+    CaseSummary,
+    GuideFinding,
+    GuideQuestion,
+    NewCase,
+    NewSession,
+    NewTurn,
+    Session,
+    Source,
+    TurnPair,
+)
 from .patient import answer_turn
 from .storage import SessionConflict, SessionStore, UnknownSession
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 FIXTURES_DIR = BACKEND_DIR / "fixtures"
+WORKSPACE_COOKIE = "vip_doctor_workspace"
 
 
 def create_app(
@@ -28,7 +43,7 @@ def create_app(
     if db_path is None:
         db_path = Path(os.environ.get("VIP_DB_PATH", BACKEND_DIR / ".data" / "vip.sqlite3"))
     store = SessionStore(db_path)
-    case = CaseFile.model_validate_json(
+    starter = CaseFile.model_validate_json(
         (FIXTURES_DIR / "cases" / "spring-sneezing-v1.json").read_text(encoding="utf-8")
     )
     sources = TypeAdapter(list[Source]).validate_json(
@@ -37,9 +52,9 @@ def create_app(
     source_references = {
         (source.source_id, note.id) for source in sources for note in source.notes
     }
-    if not {item.topic for item in case.checklist} <= {fact.topic for fact in case.facts.values()}:
+    if not {item.topic for item in starter.checklist} <= {fact.topic for fact in starter.facts.values()}:
         raise ValueError("The case checklist refers to an unknown topic.")
-    if any(item.teaching_ref not in source_references for item in case.checklist if item.teaching_ref):
+    if any(item.teaching_ref not in source_references for item in starter.checklist if item.teaching_ref):
         raise ValueError("The case checklist refers to an unknown source note.")
 
     @asynccontextmanager
@@ -51,6 +66,18 @@ def create_app(
     # Serialize model input and writes per session without holding a SQLite transaction.
     session_locks: WeakValueDictionary[str, LockType] = WeakValueDictionary()
     locks_guard = Lock()
+
+    def get_case(case_id: str) -> CaseFile:
+        case = starter if case_id == starter.case_id else store.read_published_case(case_id)
+        if case is None:
+            raise HTTPException(status_code=404, detail="Case not found.")
+        return case
+
+    def require_workspace(request: Request) -> str:
+        workspace_id = request.cookies.get(WORKSPACE_COOKIE)
+        if not workspace_id or not store.has_workspace(workspace_id):
+            raise HTTPException(status_code=403, detail="Open a doctor workspace to set up cases.")
+        return workspace_id
 
     def session_lock(session_id: str) -> LockType:
         with locks_guard:
@@ -85,17 +112,56 @@ def create_app(
 
     @api.get("/cases", response_model=CaseList)
     def cases() -> CaseList:
-        return CaseList(cases=[CaseSummary.model_validate(case.model_dump())])
+        return CaseList(cases=[CaseSummary.model_validate(starter.model_dump()), *store.published_cases()])
+
+    @api.post("/doctor/workspace", status_code=status.HTTP_204_NO_CONTENT)
+    def open_workspace(request: Request, response: Response) -> None:
+        workspace_id = request.cookies.get(WORKSPACE_COOKIE)
+        if not store.has_workspace(workspace_id):
+            response.set_cookie(
+                WORKSPACE_COOKIE, store.create_workspace(),
+                httponly=True, samesite="lax", secure=request.url.scheme == "https",
+            )
+
+    @api.get("/doctor/cases", response_model=CaseList)
+    def authored_cases(request: Request) -> CaseList:
+        return CaseList(cases=store.published_cases(require_workspace(request)))
+
+    @api.post("/doctor/cases", response_model=CaseSummary, status_code=status.HTTP_201_CREATED)
+    def publish_case(request: Request, body: NewCase) -> CaseSummary:
+        workspace_id = require_workspace(request)
+        try:
+            case = build_published_case(body)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        store.publish_case(workspace_id, case)
+        return CaseSummary.model_validate(case.model_dump())
 
     @api.post("/sessions", response_model=Session, status_code=status.HTTP_201_CREATED)
     def start_session(body: NewSession) -> Session:
-        if body.case_id != case.case_id:
-            raise HTTPException(status_code=404, detail="Case not found.")
-        return store.create(case)
+        return store.create(get_case(body.case_id), body.participant_role)
 
     @api.get("/sessions/{session_id}", response_model=Session)
     def read_session(session_id: str) -> Session:
         return with_sources(store.get(session_id))
+
+    @api.get(
+        "/sessions/{session_id}/case-guide",
+        response_model=CaseGuide,
+        responses={403: {"description": "Doctor session required"}, 404: {"description": "Session or case not found"}},
+    )
+    def read_case_guide(session_id: str, response: Response) -> CaseGuide:
+        session = store.get(session_id)
+        if session.participant_role != "doctor":
+            raise HTTPException(status_code=403, detail="This case guide requires a doctor session.")
+        case = get_case(session.case_id)
+        response.headers["Cache-Control"] = "no-store"
+        return CaseGuide(
+            case_id=case.case_id,
+            title=case.title,
+            findings=[GuideFinding(topic=fact.topic, text=fact.line) for fact in case.facts.values()],
+            checklist=[GuideQuestion(topic=item.topic, question=item.question) for item in case.checklist],
+        )
 
     @api.post("/sessions/{session_id}/turns/text", response_model=TurnPair)
     def add_turn(session_id: str, body: NewTurn) -> TurnPair:
@@ -103,12 +169,14 @@ def create_app(
             context = store.prepare_turn(session_id, body)
             if isinstance(context, TurnPair):
                 return context
+            case = get_case(store.get(session_id).case_id)
             reply = answer_turn(case, body.text, context, patient_model)
             return store.append(session_id, body, reply)
 
     @api.post("/sessions/{session_id}/finish", response_model=Session)
     def finish_session(session_id: str) -> Session:
         with session_lock(session_id):
+            case = get_case(store.get(session_id).case_id)
             session, newly_finished = store.finish(session_id, case)
             if newly_finished and session.debrief is not None and feedback_model is not None:
                 communication = coach_communication(session.turns, session.debrief, feedback_model)

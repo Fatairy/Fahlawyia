@@ -1,6 +1,7 @@
 CREATE TABLE IF NOT EXISTS sessions (
     session_id TEXT PRIMARY KEY,
     case_id TEXT NOT NULL,
+    participant_role TEXT NOT NULL DEFAULT 'student' CHECK (participant_role IN ('student', 'doctor')),
     created_at TEXT NOT NULL,
     finished_at TEXT
 );
@@ -27,4 +28,15 @@ CREATE TABLE IF NOT EXISTS debriefs (
 CREATE TABLE IF NOT EXISTS model_feedback (
     session_id TEXT PRIMARY KEY REFERENCES debriefs(session_id),
     communication_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS doctor_workspaces (
+    workspace_id TEXT PRIMARY KEY
+);
+
+CREATE TABLE IF NOT EXISTS published_cases (
+    case_id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES doctor_workspaces(workspace_id),
+    case_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
 );
