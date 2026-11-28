@@ -1,6 +1,6 @@
 # VIP current API and endpoint examples
 
-Use [endpoint-test-data.json](../examples/endpoint-test-data.json) for a complete fictional consultation. It includes a broad opener, a trigger paraphrase, a combined timing and remedies question, and request bodies for error cases. Run the deterministic version with `VIP_PATIENT_MODEL` and `VIP_FEEDBACK_MODEL` unset.
+Use [endpoint-test-data.json](../examples/endpoint-test-data.json) for a complete fictional consultation. It includes a broad opener, a trigger paraphrase, a combined timing and remedies question, and request bodies for error cases. Run the deterministic version with `VIP_PATIENT_MODEL` and `VIP_FEEDBACK_MODEL` unset. The [VIP API contract](contracts/vip-v1.md) defines the shared response fixtures and the voice interface for issues #4 and #5.
 
 ## Current behavior
 
