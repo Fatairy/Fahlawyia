@@ -115,6 +115,6 @@ class Session(BaseModel):
     created_at: str
     finished_at: str | None = None
     turns: list[Turn]
-    debrief_status: Literal["not_started", "checklist", "ready"]
+    debrief_status: Literal["not_started", "pending", "checklist", "ready"]
     debrief: Debrief | None = None
     sources: list[Source] = Field(default_factory=list)

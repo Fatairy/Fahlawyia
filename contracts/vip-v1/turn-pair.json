@@ -1,0 +1,18 @@
+{
+  "student_turn": {
+    "turn_id": "8fb4855f-0253-43c3-98f3-1fc7db12dcf5",
+    "seq": 4,
+    "role": "student",
+    "text": "What sets it off?",
+    "created_at": "2026-11-28T09:00:03Z",
+    "client_turn_id": "d2d182ee-fbec-4e96-8397-6a218cfc0f58"
+  },
+  "patient_turn": {
+    "turn_id": "4faa267d-5d90-45ed-9a6b-000b7bf51d89",
+    "seq": 5,
+    "role": "patient",
+    "text": "Cycling through the park really sets it off.",
+    "created_at": "2026-11-28T09:00:04Z",
+    "client_turn_id": "d2d182ee-fbec-4e96-8397-6a218cfc0f58"
+  }
+}
