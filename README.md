@@ -2,7 +2,7 @@
 
 VIP is a history-taking practice tool for medical students. The starter runs an English, typed consultation with Maya, a fictional patient. It saves the transcript in SQLite and produces an evidence-linked debrief when the learner finishes.
 
-The backend supports a doctor workspace for setting up and publishing fictional cases. Published case summaries appear in the existing case list, and consultations use the selected case. [Case authoring endpoints and payload](docs/case-authoring.md) · [Patient creation and scoring endpoints](docs/patient-scoring-api.md)
+The backend supports a doctor workspace for setting up and publishing fictional cases. Published case summaries appear in the existing case list, and consultations use the selected case. [Case authoring endpoints and payload](docs/case-authoring.md) · [Patient creation and scoring endpoints](docs/patient-scoring-api.md) · [Knowledge catalog and feedback fields](docs/knowledge-catalog.md)
 
 ## Run locally
 

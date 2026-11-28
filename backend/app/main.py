@@ -4,6 +4,7 @@ from _thread import LockType
 from contextlib import asynccontextmanager
 from pathlib import Path
 from threading import Lock
+from typing import Literal
 from weakref import WeakValueDictionary
 
 from fastapi import FastAPI, HTTPException, Request, Response, status
@@ -16,9 +17,10 @@ from .llm import FeedbackModel, PatientModel, ScenarioModel, load_feedback_model
 from .models import (
     CaseFile,
     CaseGuide,
-    CaseList,
     CaseSummary,
     DiagnosisSubmission,
+    Disease,
+    DiseaseSymptoms,
     GuideFinding,
     GuideQuestion,
     NewCase,
@@ -28,6 +30,7 @@ from .models import (
     ScoreEntry,
     Session,
     Source,
+    Symptom,
     TurnPair,
 )
 from .patient import answer_turn
@@ -79,6 +82,23 @@ def create_app(
             raise HTTPException(status_code=404, detail="Case not found.")
         return case
 
+    def resolve_disease(name: str | None, disease_id: int | None) -> tuple[str | None, int | None]:
+        if name is None and disease_id is None:
+            return None, None
+        catalog = store.diseases()
+        if disease_id is not None:
+            disease = next((entry for entry in catalog if entry.disease_id == disease_id), None)
+            if disease is None:
+                raise HTTPException(status_code=404, detail="Disease not found.")
+            if name is not None and diagnosis_key(name) != diagnosis_key(disease.disease_name):
+                raise HTTPException(status_code=422, detail="The disease name does not match disease_id.")
+            return name or disease.disease_name, disease.disease_id
+        if name is not None:
+            disease = next((entry for entry in catalog if diagnosis_key(entry.disease_name) == diagnosis_key(name)), None)
+            if disease is not None:
+                return name, disease.disease_id
+        return name, None
+
     def require_workspace(request: Request) -> str:
         workspace_id = request.cookies.get(WORKSPACE_COOKIE)
         if not workspace_id or not store.has_workspace(workspace_id):
@@ -95,9 +115,10 @@ def create_app(
             return lock
 
     def with_sources(session: Session) -> Session:
-        if session.debrief is None:
+        session.language = get_case(session.case_id).profile.language
+        if session.consultation_feedback is None:
             return session
-        references = {item.teaching_ref for item in session.debrief.missed if item.teaching_ref}
+        references = {item.teaching_ref for item in session.consultation_feedback.topics_to_review if item.teaching_ref}
         for source in sources:
             notes = [note for note in source.notes if (source.source_id, note.id) in references]
             if notes:
@@ -116,19 +137,37 @@ def create_app(
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
-    @api.get("/cases", response_model=CaseList, response_model_exclude_none=True)
-    def cases() -> CaseList:
+    @api.get("/diseases")
+    def diseases() -> list[Disease]:
+        return store.diseases()
+
+    @api.get("/symptoms")
+    def symptoms() -> list[Symptom]:
+        return store.symptoms()
+
+    @api.get("/diseases/{disease_id}/symptoms")
+    def symptoms_for_disease(disease_id: int) -> DiseaseSymptoms:
+        disease = next((entry for entry in store.diseases() if entry.disease_id == disease_id), None)
+        if disease is None:
+            raise HTTPException(status_code=404, detail="Disease not found.")
+        return DiseaseSymptoms(disease=disease, symptoms=store.symptoms(disease_id))
+
+    @api.get("/cases", response_model_exclude_none=True)
+    def cases() -> dict[Literal["cases"], list[CaseSummary]]:
         public_starter = CaseSummary.model_validate(starter.model_dump(exclude={"name"}))
-        return CaseList(cases=[public_starter, *store.published_cases()])
+        return {"cases": [public_starter, *store.published_cases()]}
 
     @api.post("/cases", response_model=CaseSummary, status_code=201, response_model_exclude_none=True)
     def create_patient(request: Request, body: NewPatient) -> CaseSummary:
         """Publish a fictional patient. The diagnosis is kept private."""
         workspace_id = require_workspace(request)
+        disease, disease_id = resolve_disease(body.disease, body.disease_id)
+        body = body.model_copy(update={"disease": disease, "disease_id": disease_id})
         scenario = None
         if scenario_model and diagnosis_key(body.disease) != diagnosis_key(starter.disease or ""):
             try:
-                scenario = scenario_model(body)
+                symptoms = store.symptoms(disease_id) if disease_id is not None else []
+                scenario = scenario_model(body, [entry.symptom_name for entry in symptoms])
             except Exception as error:
                 logger.warning("VIP case setup model fallback (%s)", type(error).__name__)
         case = build_patient_case(body, starter, scenario)
@@ -144,17 +183,18 @@ def create_app(
                 httponly=True, samesite="lax", secure=request.url.scheme == "https",
             )
 
-    @api.get("/doctor/cases", response_model=CaseList, response_model_exclude_none=True)
-    def authored_cases(request: Request) -> CaseList:
-        return CaseList(cases=store.published_cases(require_workspace(request)))
+    @api.get("/doctor/cases", response_model_exclude_none=True)
+    def authored_cases(request: Request) -> dict[Literal["cases"], list[CaseSummary]]:
+        return {"cases": store.published_cases(require_workspace(request))}
 
     @api.post(
         "/doctor/cases", response_model=CaseSummary, status_code=201, response_model_exclude_none=True,
     )
     def publish_case(request: Request, body: NewCase) -> CaseSummary:
         workspace_id = require_workspace(request)
+        disease, disease_id = resolve_disease(body.disease, body.disease_id)
         try:
-            case = build_published_case(body)
+            case = build_published_case(body.model_copy(update={"disease": disease, "disease_id": disease_id}))
         except ValueError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         store.publish_case(workspace_id, case)
@@ -167,11 +207,11 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         return store.scores()
 
-    @api.post("/sessions", response_model=Session, status_code=status.HTTP_201_CREATED)
+    @api.post("/sessions", response_model=Session, status_code=status.HTTP_201_CREATED, response_model_by_alias=False)
     def start_session(body: NewSession) -> Session:
-        return store.create(get_case(body.case_id), body.participant_role)
+        return with_sources(store.create(get_case(body.case_id), body.participant_role))
 
-    @api.get("/sessions/{session_id}", response_model=Session)
+    @api.get("/sessions/{session_id}", response_model=Session, response_model_by_alias=False)
     def read_session(session_id: str) -> Session:
         return with_sources(store.get(session_id))
 
@@ -189,6 +229,8 @@ def create_app(
         return CaseGuide(
             case_id=case.case_id,
             title=case.title,
+            profile=case.profile,
+            disease_id=case.disease_id,
             findings=[GuideFinding(topic=fact.topic, text=fact.line) for fact in case.facts.values()],
             checklist=[GuideQuestion(topic=item.topic, question=item.question) for item in case.checklist],
         )
@@ -203,7 +245,7 @@ def create_app(
             reply = answer_turn(case, body.text, context, patient_model)
             return store.append(session_id, body, reply)
 
-    @api.post("/sessions/{session_id}/finish", response_model=Session)
+    @api.post("/sessions/{session_id}/finish", response_model=Session, response_model_by_alias=False)
     def finish_session(session_id: str, body: DiagnosisSubmission | None = None) -> Session:
         """Finalize the consultation and score a supplied student diagnosis."""
         with session_lock(session_id):
@@ -223,8 +265,8 @@ def create_app(
                     score=100 if diagnosis_key(body.diagnosis) == diagnosis_key(case.disease) else 0,
                 )
             session, newly_finished = store.finish(session_id, case, score)
-            if newly_finished and session.debrief is not None and feedback_model is not None:
-                communication = coach_communication(session.turns, session.debrief, feedback_model)
+            if newly_finished and session.consultation_feedback is not None and feedback_model is not None:
+                communication = coach_communication(session.turns, session.consultation_feedback, feedback_model)
                 if communication is not None:
                     session = store.save_model_feedback(session_id, communication)
             return with_sources(session)

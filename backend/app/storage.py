@@ -6,8 +6,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from .debrief import build_debrief
-from .models import CaseFile, CaseSummary, Communication, Debrief, NewTurn, ParticipantRole, RecordedTurn, ScoreEntry, Session, Turn, TurnPair
+from .cases import diagnosis_key
+from .catalog import seed_catalog
+from .debrief import build_consultation_feedback
+from .models import CaseFile, CaseSummary, Communication, ConsultationFeedback, Disease, NewTurn, ParticipantRole, RecordedTurn, ScoreEntry, Session, Symptom, Turn, TurnPair
 from .patient import PatientReply
 
 
@@ -33,6 +35,8 @@ class SessionStore:
 
     def initialize(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.connect(write=True) as connection:
+            self._migrate_feedback_names(connection)
         schema = Path(__file__).with_name("schema.sql").read_text(encoding="utf-8")
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.executescript(schema)
@@ -46,6 +50,58 @@ class SessionStore:
                     CHECK (participant_role IN ('student', 'doctor'))
                     """
                 )
+
+            case_columns = {column["name"] for column in connection.execute("PRAGMA table_info(published_cases)")}
+            if "disease_id" not in case_columns:
+                connection.execute("ALTER TABLE published_cases ADD COLUMN disease_id INTEGER REFERENCES diseases(disease_id)")
+            seed_catalog(connection)
+            disease_ids = {
+                diagnosis_key(row["disease_name"]): row["disease_id"]
+                for row in connection.execute("SELECT disease_name, disease_id FROM diseases")
+            }
+            for row in connection.execute("SELECT case_id, case_json FROM published_cases WHERE disease_id IS NULL"):
+                disease_name = json.loads(row["case_json"]).get("disease")
+                if disease_name and (disease_id := disease_ids.get(diagnosis_key(disease_name))):
+                    connection.execute(
+                        "UPDATE published_cases SET disease_id = ? WHERE case_id = ?",
+                        (disease_id, row["case_id"]),
+                    )
+
+    @staticmethod
+    def _migrate_feedback_names(connection: sqlite3.Connection) -> None:
+        tables = {row["name"] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        for old, new in (("debriefs", "consultation_feedback"), ("model_feedback", "model_communication_feedback")):
+            if old in tables and new not in tables:
+                connection.execute(f"ALTER TABLE {old} RENAME TO {new}")
+        renames = {
+            "turns": {"topic_ids_json": "topics_asked_about_json", "fact_ids_json": "revealed_patient_fact_ids_json"},
+            "consultation_feedback": {"payload_json": "feedback_json"},
+            "model_communication_feedback": {"communication_json": "communication_feedback_json"},
+        }
+        for table, names in renames.items():
+            columns = {row["name"] for row in connection.execute(f"PRAGMA table_info({table})")}
+            for old, new in names.items():
+                if old in columns and new not in columns:
+                    connection.execute(f"ALTER TABLE {table} RENAME COLUMN {old} TO {new}")
+
+    def diseases(self) -> list[Disease]:
+        with self.connect() as connection:
+            rows = connection.execute("SELECT * FROM diseases ORDER BY disease_name").fetchall()
+            return [Disease.model_validate(dict(row)) for row in rows]
+
+    def symptoms(self, disease_id: int | None = None) -> list[Symptom]:
+        with self.connect() as connection:
+            if disease_id is None:
+                rows = connection.execute("SELECT * FROM symptoms ORDER BY symptom_name").fetchall()
+            else:
+                rows = connection.execute(
+                    """
+                    SELECT symptoms.* FROM symptoms JOIN disease_symptoms USING (symptom_id)
+                    WHERE disease_id = ? ORDER BY symptom_name
+                    """,
+                    (disease_id,),
+                ).fetchall()
+            return [Symptom.model_validate(dict(row)) for row in rows]
 
     def create(self, case: CaseFile, participant_role: ParticipantRole) -> Session:
         session_id = str(uuid4())
@@ -88,8 +144,11 @@ class SessionStore:
     def publish_case(self, workspace_id: str, case: CaseFile) -> None:
         with self.connect(write=True) as connection:
             connection.execute(
-                "INSERT INTO published_cases (case_id, workspace_id, case_json, created_at) VALUES (?, ?, ?, ?)",
-                (case.case_id, workspace_id, case.model_dump_json(), now()),
+                """
+                INSERT INTO published_cases (case_id, workspace_id, disease_id, case_json, created_at)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (case.case_id, workspace_id, case.disease_id, case.model_dump_json(exclude={"disease_id"}), now()),
             )
 
     def published_cases(self, workspace_id: str | None = None) -> list[CaseSummary]:
@@ -105,9 +164,9 @@ class SessionStore:
     def read_published_case(self, case_id: str) -> CaseFile | None:
         with self.connect() as connection:
             row = connection.execute(
-                "SELECT case_json FROM published_cases WHERE case_id = ?", (case_id,)
+                "SELECT case_json, disease_id FROM published_cases WHERE case_id = ?", (case_id,)
             ).fetchone()
-            return CaseFile.model_validate_json(row["case_json"]) if row else None
+            return CaseFile.model_validate_json(row["case_json"]).model_copy(update={"disease_id": row["disease_id"]}) if row else None
 
     def prepare_turn(self, session_id: str, request: NewTurn) -> TurnPair | list[Turn]:
         with self.connect() as connection:
@@ -138,7 +197,7 @@ class SessionStore:
                 text=request.text,
                 created_at=now(),
                 client_turn_id=request.client_turn_id,
-                topic_ids=reply.topic_ids,
+                topics_asked_about=reply.topic_ids,
             )
             patient = RecordedTurn(
                 turn_id=str(uuid4()),
@@ -147,7 +206,7 @@ class SessionStore:
                 text=reply.text,
                 created_at=now(),
                 client_turn_id=request.client_turn_id,
-                fact_ids=reply.fact_ids,
+                revealed_patient_fact_ids=reply.fact_ids,
             )
             self._insert_turn(connection, session_id, student)
             self._insert_turn(connection, session_id, patient)
@@ -170,10 +229,10 @@ class SessionStore:
             turns = self._turns(connection, session_id)
             if len(turns) < 3:
                 raise SessionConflict("Complete a practice exchange before ending the consultation.")
-            debrief = build_debrief(case, turns)
+            feedback = build_consultation_feedback(case, turns)
             connection.execute(
-                "INSERT INTO debriefs (session_id, payload_json) VALUES (?, ?)",
-                (session_id, debrief.model_dump_json()),
+                "INSERT INTO consultation_feedback (session_id, feedback_json) VALUES (?, ?)",
+                (session_id, feedback.model_dump_json()),
             )
             if score is not None:
                 connection.execute(
@@ -207,7 +266,7 @@ class SessionStore:
         with self.connect(write=True) as connection:
             connection.execute(
                 """
-                INSERT INTO model_feedback (session_id, communication_json)
+                INSERT INTO model_communication_feedback (session_id, communication_feedback_json)
                 VALUES (?, ?)
                 ON CONFLICT(session_id) DO NOTHING
                 """,
@@ -244,12 +303,13 @@ class SessionStore:
             """
             INSERT INTO turns (
                 turn_id, session_id, seq, role, text, created_at, client_turn_id,
-                topic_ids_json, fact_ids_json
+                topics_asked_about_json, revealed_patient_fact_ids_json
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 turn.turn_id, session_id, turn.seq, turn.role, turn.text, turn.created_at,
-                turn.client_turn_id, json.dumps(turn.topic_ids), json.dumps(turn.fact_ids),
+                turn.client_turn_id, json.dumps(turn.topics_asked_about),
+                json.dumps(turn.revealed_patient_fact_ids),
             ),
         )
 
@@ -265,8 +325,8 @@ class SessionStore:
     @staticmethod
     def _decode_turn(row: sqlite3.Row) -> RecordedTurn:
         values = dict(row)
-        values["topic_ids"] = json.loads(values.pop("topic_ids_json"))
-        values["fact_ids"] = json.loads(values.pop("fact_ids_json"))
+        values["topics_asked_about"] = json.loads(values.pop("topics_asked_about_json"))
+        values["revealed_patient_fact_ids"] = json.loads(values.pop("revealed_patient_fact_ids_json"))
         return RecordedTurn.model_validate(values)
 
     def _turns(self, connection: sqlite3.Connection, session_id: str) -> list[RecordedTurn]:
@@ -279,19 +339,20 @@ class SessionStore:
         row = self._session_row(connection, session_id)
         persisted = connection.execute(
             """
-            SELECT debriefs.payload_json, model_feedback.communication_json, session_scores.score
-            FROM debriefs
-            LEFT JOIN model_feedback USING (session_id)
+            SELECT consultation_feedback.feedback_json,
+                   model_communication_feedback.communication_feedback_json, session_scores.score
+            FROM consultation_feedback
+            LEFT JOIN model_communication_feedback USING (session_id)
             LEFT JOIN session_scores USING (session_id)
-            WHERE debriefs.session_id = ?
+            WHERE consultation_feedback.session_id = ?
             """,
             (session_id,),
         ).fetchone()
-        debrief = Debrief.model_validate_json(persisted["payload_json"]) if persisted else None
-        debrief_status = "checklist" if debrief else "not_started"
-        if debrief is not None and persisted["communication_json"] is not None:
-            debrief.communication = Communication.model_validate_json(persisted["communication_json"])
-            debrief_status = "ready"
+        feedback = ConsultationFeedback.model_validate_json(persisted["feedback_json"]) if persisted else None
+        feedback_status = "checklist" if feedback else "not_started"
+        if feedback is not None and persisted["communication_feedback_json"] is not None:
+            feedback.communication_feedback = Communication.model_validate_json(persisted["communication_feedback_json"])
+            feedback_status = "ready"
         score = persisted["score"] if persisted else None
         return Session(
             session_id=row["session_id"],
@@ -301,8 +362,8 @@ class SessionStore:
             created_at=row["created_at"],
             finished_at=row["finished_at"],
             turns=self._turns(connection, session_id),
-            debrief_status=debrief_status,
-            debrief=debrief,
+            feedback_status=feedback_status,
+            consultation_feedback=feedback,
             score=score,
             diagnosis_matched=(score == 100) if score is not None else None,
         )

@@ -14,24 +14,24 @@ CREATE TABLE IF NOT EXISTS turns (
     text TEXT NOT NULL,
     created_at TEXT NOT NULL,
     client_turn_id TEXT,
-    topic_ids_json TEXT NOT NULL,
-    fact_ids_json TEXT NOT NULL,
+    topics_asked_about_json TEXT NOT NULL,
+    revealed_patient_fact_ids_json TEXT NOT NULL,
     UNIQUE (session_id, seq),
     UNIQUE (session_id, client_turn_id, role)
 );
 
-CREATE TABLE IF NOT EXISTS debriefs (
+CREATE TABLE IF NOT EXISTS consultation_feedback (
     session_id TEXT PRIMARY KEY REFERENCES sessions(session_id),
-    payload_json TEXT NOT NULL
+    feedback_json TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS model_feedback (
-    session_id TEXT PRIMARY KEY REFERENCES debriefs(session_id),
-    communication_json TEXT NOT NULL
+CREATE TABLE IF NOT EXISTS model_communication_feedback (
+    session_id TEXT PRIMARY KEY REFERENCES consultation_feedback(session_id),
+    communication_feedback_json TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS session_scores (
-    session_id TEXT PRIMARY KEY REFERENCES debriefs(session_id),
+    session_id TEXT PRIMARY KEY REFERENCES consultation_feedback(session_id),
     student_name TEXT NOT NULL,
     patient_name TEXT NOT NULL,
     guessed_disease TEXT NOT NULL,
@@ -43,9 +43,28 @@ CREATE TABLE IF NOT EXISTS doctor_workspaces (
     workspace_id TEXT PRIMARY KEY
 );
 
+CREATE TABLE IF NOT EXISTS diseases (
+    disease_id INTEGER PRIMARY KEY,
+    disease_name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    source_url TEXT NOT NULL,
+    source_collected_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS symptoms (
+    symptom_id INTEGER PRIMARY KEY,
+    symptom_name TEXT NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS disease_symptoms (
+    disease_id INTEGER NOT NULL REFERENCES diseases(disease_id),
+    symptom_id INTEGER NOT NULL REFERENCES symptoms(symptom_id),
+    PRIMARY KEY (disease_id, symptom_id)
+);
+
 CREATE TABLE IF NOT EXISTS published_cases (
     case_id TEXT PRIMARY KEY,
     workspace_id TEXT NOT NULL REFERENCES doctor_workspaces(workspace_id),
+    disease_id INTEGER REFERENCES diseases(disease_id),
     case_json TEXT NOT NULL,
     created_at TEXT NOT NULL
 );

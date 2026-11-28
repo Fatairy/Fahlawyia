@@ -197,11 +197,17 @@ def test_legacy_database_keeps_finished_checklist(tmp_path):
     with TestClient(create_app(db_path)) as client:
         path = start_session(client)
         trigger = ask(client, path, "1", "What makes it worse?")
-        result = client.post(f"{path}/finish").json()
+        result = client.post(f"{path}/finish", json={"student_name": "Jordan", "diagnosis": "Hay fever"}).json()
 
     # Simulate the prior schema and stored debrief JSON before restarting.
     with sqlite3.connect(db_path) as connection:
-        connection.execute("DROP TABLE model_feedback")
+        connection.executescript("""
+            DROP TABLE model_communication_feedback;
+            ALTER TABLE consultation_feedback RENAME TO debriefs;
+            ALTER TABLE debriefs RENAME COLUMN feedback_json TO payload_json;
+            ALTER TABLE turns RENAME COLUMN topics_asked_about_json TO topic_ids_json;
+            ALTER TABLE turns RENAME COLUMN revealed_patient_fact_ids_json TO fact_ids_json;
+        """)
         legacy = result["debrief"]
         for item in legacy["elicited"]:
             del item["display_text"]
@@ -210,12 +216,16 @@ def test_legacy_database_keeps_finished_checklist(tmp_path):
     with TestClient(create_app(db_path)) as restarted:
         retrieved = restarted.get(path).json()
         assert retrieved["debrief_status"] == "checklist"
+        assert retrieved["score"] == 100
+        assert retrieved["consultation_feedback"]["patient_facts_revealed"][0]["patient_fact_id"] == "park"
         assert retrieved["debrief"]["elicited"] == [{
             "fact": "park",
             "patient_turn_ids": [trigger["patient_turn"]["turn_id"]],
             "display_text": None,
         }]
         assert restarted.post(f"{path}/finish").json() == retrieved
+    with sqlite3.connect(db_path) as connection:
+        assert not connection.execute("PRAGMA foreign_key_check").fetchall()
 
 
 def start_session(client: TestClient) -> str:

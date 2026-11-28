@@ -76,8 +76,9 @@ def test_patient_creation_scoring_retries_and_scoreboard(tmp_path):
 
 
 def test_patient_case_uses_a_generated_scenario_without_exposing_its_answer(tmp_path):
-    def scenario(patient: NewPatient) -> PatientScenario:
+    def scenario(patient: NewPatient, catalog_symptoms: list[str]) -> PatientScenario:
         assert patient.disease == "Migraine"
+        assert catalog_symptoms
         return PatientScenario.model_validate({
             "presenting_complaint": "I've been having headaches.",
             "facts": [{"topic": "Light", "detail": "Bright light makes it worse.", "terms": ["lights"]}],

@@ -2,8 +2,6 @@
   "session_id": "cc27f76c-afaf-43bf-9520-615177a2a1c5",
   "case_id": "spring-sneezing-v1",
   "participant_role": "student",
-  "score": null,
-  "diagnosis_matched": null,
   "status": "finished",
   "created_at": "2026-11-28T09:00:00Z",
   "finished_at": "2026-11-28T09:00:08Z",
@@ -65,6 +63,104 @@
       "client_turn_id": "e47ffa5e-1557-4cc7-baa7-86a38c8e93b6"
     }
   ],
+  "feedback_status": "checklist",
+  "consultation_feedback": {
+    "topics_asked_about": [
+      {
+        "topic_name": "complaint",
+        "student_question_turn_ids": [
+          "ab582551-dc3e-483d-a86c-4c5a991491d3"
+        ]
+      },
+      {
+        "topic_name": "triggers",
+        "student_question_turn_ids": [
+          "8fb4855f-0253-43c3-98f3-1fc7db12dcf5"
+        ]
+      },
+      {
+        "topic_name": "timing",
+        "student_question_turn_ids": [
+          "d4bc8516-ac87-4297-a09e-6f2bbe7441d0"
+        ]
+      },
+      {
+        "topic_name": "remedies",
+        "student_question_turn_ids": [
+          "d4bc8516-ac87-4297-a09e-6f2bbe7441d0"
+        ]
+      }
+    ],
+    "patient_facts_revealed": [
+      {
+        "patient_fact_id": "nasal",
+        "patient_reply_turn_ids": [
+          "95e185d6-163e-48e5-a09a-a2e91ba6ba16"
+        ],
+        "patient_statement": "My nose runs and I keep sneezing. I'm getting through the tissues."
+      },
+      {
+        "patient_fact_id": "park",
+        "patient_reply_turn_ids": [
+          "4faa267d-5d90-45ed-9a6b-000b7bf51d89"
+        ],
+        "patient_statement": "Cycling through the park really sets it off."
+      },
+      {
+        "patient_fact_id": "onset",
+        "patient_reply_turn_ids": [
+          "fe01cffe-4756-4bd7-a21e-fcf4f865ed84"
+        ],
+        "patient_statement": "It started about three weeks ago."
+      },
+      {
+        "patient_fact_id": "no_remedy",
+        "patient_reply_turn_ids": [
+          "fe01cffe-4756-4bd7-a21e-fcf4f865ed84"
+        ],
+        "patient_statement": "I haven't tried anything for it yet."
+      }
+    ],
+    "topics_to_review": [
+      {
+        "topic": "eye_symptoms",
+        "question": "Have your eyes been itchy or watery?",
+        "teaching_ref": [
+          "mlp_hay_fever",
+          "eye_symptoms"
+        ]
+      }
+    ],
+    "communication_feedback": {
+      "strength": {
+        "observation": "Your open question gave Maya room to describe the problem.",
+        "quote": "What brings you in?",
+        "turn_id": "ab582551-dc3e-483d-a86c-4c5a991491d3"
+      },
+      "improvement": {
+        "observation": "Ask one question at a time to give each answer room.",
+        "quote": "When did it start, and have you tried anything for it?",
+        "turn_id": "d4bc8516-ac87-4297-a09e-6f2bbe7441d0"
+      }
+    }
+  },
+  "language": "en",
+  "sources": [
+    {
+      "source_id": "mlp_hay_fever",
+      "title": "Hay Fever",
+      "publisher": "MedlinePlus, U.S. National Library of Medicine",
+      "url": "https://medlineplus.gov/hayfever.html#summary",
+      "notes": [
+        {
+          "id": "eye_symptoms",
+          "text": "Itchy or watery eyes can accompany the nasal symptoms of hay fever."
+        }
+      ]
+    }
+  ],
+  "score": null,
+  "diagnosis_matched": null,
   "debrief_status": "checklist",
   "debrief": {
     "asked": [
@@ -145,19 +241,5 @@
         "turn_id": "d4bc8516-ac87-4297-a09e-6f2bbe7441d0"
       }
     }
-  },
-  "sources": [
-    {
-      "source_id": "mlp_hay_fever",
-      "title": "Hay Fever",
-      "publisher": "MedlinePlus, U.S. National Library of Medicine",
-      "url": "https://medlineplus.gov/hayfever.html#summary",
-      "notes": [
-        {
-          "id": "eye_symptoms",
-          "text": "Itchy or watery eyes can accompany the nasal symptoms of hay fever."
-        }
-      ]
-    }
-  ]
+  }
 }
