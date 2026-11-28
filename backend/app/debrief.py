@@ -2,57 +2,73 @@ import logging
 from collections import defaultdict
 
 from .llm import FeedbackModel
-from .models import Asked, CaseFile, Communication, Debrief, Elicited, Observation, RecordedTurn, Turn
+from .models import (
+    CaseFile,
+    Communication,
+    ConsultationFeedback,
+    Observation,
+    RecordedTurn,
+    RevealedPatientFact,
+    TopicAskedAbout,
+    Turn,
+)
 
 logger = logging.getLogger(__name__)
 
 
-def build_debrief(case: CaseFile, turns: list[RecordedTurn]) -> Debrief:
-    asked: dict[str, list[str]] = defaultdict(list)
-    elicited: dict[str, list[str]] = defaultdict(list)
-    first_display: dict[str, str] = {}
+def build_consultation_feedback(case: CaseFile, turns: list[RecordedTurn]) -> ConsultationFeedback:
+    questions_by_topic: dict[str, list[str]] = defaultdict(list)
+    replies_by_fact: dict[str, list[str]] = defaultdict(list)
+    first_statement_by_fact: dict[str, str] = {}
     communication = Communication()
 
     for turn in turns:
-        for topic in turn.topic_ids:
-            asked[topic].append(turn.turn_id)
-        for fact_id in turn.fact_ids:
-            elicited[fact_id].append(turn.turn_id)
-            if fact_id not in first_display and (fact := case.facts.get(fact_id)):
+        for topic in turn.topics_asked_about:
+            questions_by_topic[topic].append(turn.turn_id)
+        for fact_id in turn.revealed_patient_fact_ids:
+            replies_by_fact[fact_id].append(turn.turn_id)
+            if fact_id not in first_statement_by_fact and (fact := case.facts.get(fact_id)):
                 lines = [fact.line, *fact.variants]
-                first_display[fact_id] = next((line for line in lines if line in turn.text), fact.line)
-        if not communication.strength and "complaint" in turn.topic_ids:
+                first_statement_by_fact[fact_id] = next((line for line in lines if line in turn.text), fact.line)
+        if not communication.strength and "complaint" in turn.topics_asked_about:
             if turn.text.lower().lstrip().startswith(("what ", "how ")):
                 communication.strength = Observation(
                     observation="Your open question gave the patient room to describe the problem.",
                     quote=turn.text,
                     turn_id=turn.turn_id,
                 )
-        if not communication.improvement and len(turn.topic_ids) > 1:
+        if not communication.improvement and len(turn.topics_asked_about) > 1:
             communication.improvement = Observation(
                 observation="Ask one question at a time to give each answer room.",
                 quote=turn.text,
                 turn_id=turn.turn_id,
             )
 
-    return Debrief(
-        asked=[Asked(topic=topic, student_turn_ids=ids) for topic, ids in asked.items()],
-        elicited=[
-            Elicited(fact=fact_id, patient_turn_ids=ids, display_text=first_display.get(fact_id))
-            for fact_id, ids in elicited.items()
+    return ConsultationFeedback(
+        topics_asked_about=[
+            TopicAskedAbout(topic_name=topic, student_question_turn_ids=turn_ids)
+            for topic, turn_ids in questions_by_topic.items()
         ],
-        missed=[item for item in case.checklist if item.topic not in asked],
-        communication=communication,
+        patient_facts_revealed=[
+            RevealedPatientFact(
+                patient_fact_id=fact_id,
+                patient_reply_turn_ids=turn_ids,
+                patient_statement=first_statement_by_fact.get(fact_id),
+            )
+            for fact_id, turn_ids in replies_by_fact.items()
+        ],
+        topics_to_review=[item for item in case.checklist if item.topic not in questions_by_topic],
+        communication_feedback=communication,
     )
 
 
 def coach_communication(
-    transcript: list[Turn], debrief: Debrief, model: FeedbackModel
+    transcript: list[Turn], feedback: ConsultationFeedback, model: FeedbackModel
 ) -> Communication | None:
     student_quotes = {turn.turn_id: turn.text for turn in transcript if turn.role == "student"}
     public_turns = [Turn.model_validate(turn.model_dump()) for turn in transcript]
     try:
-        result = model(public_turns, debrief.model_copy(deep=True))
+        result = model(public_turns, feedback.model_copy(deep=True))
     except Exception as error:
         logger.warning("VIP feedback model fallback (%s)", type(error).__name__)
         return None
@@ -70,6 +86,6 @@ def coach_communication(
             return None
 
     return Communication(
-        strength=result.strength or debrief.communication.strength,
-        improvement=result.improvement or debrief.communication.improvement,
+        strength=result.strength or feedback.communication_feedback.strength,
+        improvement=result.improvement or feedback.communication_feedback.improvement,
     )

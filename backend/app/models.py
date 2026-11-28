@@ -1,10 +1,9 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AliasChoices, BaseModel, Field, StringConstraints, computed_field, model_validator
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 RequestID = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
-TeachingReference = tuple[str, str]
 ParticipantRole = Literal["student", "doctor"]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 DiseaseName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
@@ -19,14 +18,28 @@ class CaseSummary(BaseModel):
     gender: str | None = None
 
 
-class CaseList(BaseModel):
-    cases: list[CaseSummary]
+class Disease(BaseModel):
+    disease_id: int
+    disease_name: str
+    source_url: str
+    source_collected_at: str
+    attribution: str = "Contains public sector information licensed under the Open Government Licence v3.0."
+
+
+class Symptom(BaseModel):
+    symptom_id: int
+    symptom_name: str
+
+
+class DiseaseSymptoms(BaseModel):
+    disease: Disease
+    symptoms: list[Symptom]
 
 
 class Fact(BaseModel):
     topic: str
     line: str
-    aliases: list[str]
+    aliases: list[str] = Field(default_factory=list)
     variants: list[str] = Field(default_factory=list)
     match_terms: list[str] = Field(default_factory=list)
 
@@ -34,16 +47,43 @@ class Fact(BaseModel):
 class ChecklistItem(BaseModel):
     topic: str
     question: str | None = None
-    teaching_ref: TeachingReference | None = None
+
+
+class PatientProfile(BaseModel):
+    """Structured acting and voice settings for a fictional patient."""
+
+    name: str | None = None
+    age: int | None = Field(default=None, ge=0, le=120)
+    gender: Literal["female", "male"] | None = None
+    language: Literal["en", "de"] = "en"
+    occupation: str | None = None
+    personality: list[str] = Field(default_factory=list)
+    emotional_state: str | None = None
+    situation: str | None = None
+    accent: str | None = None
+    speech_style: str | None = None
+    voice: str | None = None
 
 
 class CaseFile(CaseSummary):
     opening_line: str
     persona: str
-    voice_direction: str
+    voice_direction: str = ""
+    profile: PatientProfile = Field(default_factory=PatientProfile)
     facts: dict[str, Fact]
     checklist: list[ChecklistItem]
     disease: DiseaseName | None = None
+    disease_id: int | None = None
+
+    @model_validator(mode="after")
+    def populate_profile_from_case(self) -> "CaseFile":
+        if self.profile.name is None:
+            self.profile.name = self.name
+        if self.profile.age is None and self.age is not None and 0 <= self.age <= 120:
+            self.profile.age = self.age
+        if self.profile.gender is None and self.gender in ("female", "male"):
+            self.profile.gender = self.gender
+        return self
 
 
 class GuideFinding(BaseModel):
@@ -59,21 +99,10 @@ class GuideQuestion(BaseModel):
 class CaseGuide(BaseModel):
     case_id: str
     title: str
+    profile: PatientProfile
+    disease_id: int | None = None
     findings: list[GuideFinding]
     checklist: list[GuideQuestion]
-
-
-class SourceNote(BaseModel):
-    id: str
-    text: str
-
-
-class Source(BaseModel):
-    source_id: str
-    title: str
-    publisher: str
-    url: str
-    notes: list[SourceNote]
 
 
 class NewSession(BaseModel):
@@ -98,13 +127,23 @@ class NewCase(BaseModel):
     presenting_complaint: Text
     facts: list[NewCaseFact] = Field(min_length=1, max_length=20)
     disease: DiseaseName | None = None
+    disease_id: int | None = Field(default=None, ge=1)
+    profile: PatientProfile = Field(default_factory=PatientProfile)
 
 
 class NewPatient(BaseModel):
     name: ShortText
     age: Annotated[int, Field(strict=True, ge=0, le=130)]
     gender: ShortText
-    disease: DiseaseName
+    disease: DiseaseName | None = None
+    disease_id: int | None = Field(default=None, ge=1)
+    profile: PatientProfile = Field(default_factory=PatientProfile)
+
+    @model_validator(mode="after")
+    def require_disease(self) -> "NewPatient":
+        if self.disease is None and self.disease_id is None:
+            raise ValueError("Supply a disease name or disease_id.")
+        return self
 
 
 class PatientScenario(BaseModel):
@@ -140,8 +179,8 @@ class Turn(BaseModel):
 
 
 class RecordedTurn(Turn):
-    topic_ids: list[str] = Field(default_factory=list)
-    fact_ids: list[str] = Field(default_factory=list)
+    topics_asked_about: list[str] = Field(default_factory=list)
+    revealed_patient_fact_ids: list[str] = Field(default_factory=list)
 
 
 class TurnPair(BaseModel):
@@ -149,15 +188,21 @@ class TurnPair(BaseModel):
     patient_turn: Turn
 
 
-class Asked(BaseModel):
-    topic: str
-    student_turn_ids: list[str]
+class TopicAskedAbout(BaseModel):
+    topic_name: str = Field(validation_alias=AliasChoices("topic_name", "topic"))
+    student_question_turn_ids: list[str] = Field(
+        validation_alias=AliasChoices("student_question_turn_ids", "student_turn_ids"),
+    )
 
 
-class Elicited(BaseModel):
-    fact: str
-    patient_turn_ids: list[str]
-    display_text: str | None = None
+class RevealedPatientFact(BaseModel):
+    patient_fact_id: str = Field(validation_alias=AliasChoices("patient_fact_id", "fact"))
+    patient_reply_turn_ids: list[str] = Field(
+        validation_alias=AliasChoices("patient_reply_turn_ids", "patient_turn_ids"),
+    )
+    patient_statement: str | None = Field(
+        default=None, validation_alias=AliasChoices("patient_statement", "display_text"),
+    )
 
 
 class Observation(BaseModel):
@@ -171,11 +216,19 @@ class Communication(BaseModel):
     improvement: Observation | None = None
 
 
-class Debrief(BaseModel):
-    asked: list[Asked]
-    elicited: list[Elicited]
-    missed: list[ChecklistItem]
-    communication: Communication
+class ConsultationFeedback(BaseModel):
+    topics_asked_about: list[TopicAskedAbout] = Field(
+        validation_alias=AliasChoices("topics_asked_about", "asked"),
+    )
+    patient_facts_revealed: list[RevealedPatientFact] = Field(
+        validation_alias=AliasChoices("patient_facts_revealed", "elicited"),
+    )
+    topics_to_review: list[ChecklistItem] = Field(
+        validation_alias=AliasChoices("topics_to_review", "missed"),
+    )
+    communication_feedback: Communication = Field(
+        validation_alias=AliasChoices("communication_feedback", "communication"),
+    )
 
 
 class Session(BaseModel):
@@ -186,8 +239,44 @@ class Session(BaseModel):
     created_at: str
     finished_at: str | None = None
     turns: list[Turn]
-    debrief_status: Literal["not_started", "pending", "checklist", "ready"]
-    debrief: Debrief | None = None
-    sources: list[Source] = Field(default_factory=list)
+    feedback_status: Literal["not_started", "pending", "checklist", "ready"] = Field(
+        validation_alias=AliasChoices("feedback_status", "debrief_status"),
+    )
+    consultation_feedback: ConsultationFeedback | None = Field(
+        default=None, validation_alias=AliasChoices("consultation_feedback", "debrief"),
+    )
+    language: Literal["en", "de"] = "en"
     score: Literal[0, 100] | None = None
     diagnosis_matched: bool | None = None
+
+    @computed_field(description="Legacy alias for feedback_status.")
+    @property
+    def debrief_status(self) -> str:
+        return self.feedback_status
+
+    @computed_field(description="Legacy feedback fields for existing clients. New clients use consultation_feedback.")
+    @property
+    def debrief(self) -> dict | None:
+        feedback = self.consultation_feedback
+        if feedback is None:
+            return None
+        return {
+            "asked": [
+                {"topic": item.topic_name, "student_turn_ids": item.student_question_turn_ids}
+                for item in feedback.topics_asked_about
+            ],
+            "elicited": [
+                {
+                    "fact": item.patient_fact_id,
+                    "patient_turn_ids": item.patient_reply_turn_ids,
+                    "display_text": item.patient_statement,
+                }
+                for item in feedback.patient_facts_revealed
+            ],
+            # The existing frontend's legacy response type still requires this key.
+            "missed": [
+                {"topic": item.topic, "question": item.question, "teaching_ref": None}
+                for item in feedback.topics_to_review
+            ],
+            "communication": feedback.communication_feedback.model_dump(mode="json"),
+        }

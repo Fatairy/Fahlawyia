@@ -31,12 +31,17 @@ def build_published_case(draft: NewCase) -> CaseFile:
         case_id=str(uuid4()),
         title=draft.title,
         public_briefing=draft.public_briefing,
+        name=draft.profile.name,
+        age=draft.profile.age,
+        gender=draft.profile.gender,
         opening_line="Hi. Thanks for seeing me.",
         persona=draft.persona,
         voice_direction="Speak naturally in everyday English.",
+        profile=draft.profile,
         facts=facts,
         checklist=checklist,
         disease=draft.disease,
+        disease_id=draft.disease_id,
     )
 
 
@@ -47,6 +52,12 @@ def diagnosis_key(value: str) -> str:
 def build_patient_case(
     patient: NewPatient, starter: CaseFile, scenario: PatientScenario | None
 ) -> CaseFile:
+    gender = patient.gender.casefold()
+    patient_profile = patient.profile.model_copy(update={
+        "name": patient.name,
+        "age": patient.age if patient.age <= 120 else None,
+        "gender": gender if gender in ("female", "male") else patient.profile.gender,
+    })
     profile = {
         "title": patient.name,
         "public_briefing": f"{patient.name}, age {patient.age}, has arrived for a fictional consultation.",
@@ -55,6 +66,8 @@ def build_patient_case(
         "gender": patient.gender,
         "persona": f"A fictional patient named {patient.name}, age {patient.age}, gender {patient.gender}.",
         "disease": patient.disease,
+        "disease_id": patient.disease_id,
+        "profile": patient_profile,
     }
     if diagnosis_key(patient.disease) == diagnosis_key(starter.disease or ""):
         return starter.model_copy(update={**profile, "case_id": str(uuid4())})
@@ -68,7 +81,7 @@ def build_patient_case(
             facts=details.facts,
         )).model_copy(update=profile)
 
-    if scenario is not None:
+    if scenario is not None and patient.disease is not None:
         answer_key = re.compile(r"(?<!\w)" + re.escape(diagnosis_key(patient.disease)) + r"(?!\w)")
         visible_text = [scenario.presenting_complaint]
         for fact in scenario.facts:

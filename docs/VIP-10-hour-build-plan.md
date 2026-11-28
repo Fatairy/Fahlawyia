@@ -31,7 +31,7 @@ Use owners A–D from minute zero. Each owns their implementation and tests. The
 | A · Frontend | Validate the existing screens against the starter API, then supply a minimal press/release recorder and player to C for the first voice test. | Contract from B, headset and Chrome permissions | All three screens work through the real API. Status is visible, failed audio recovers in place, reload works, evidence jumps to the right turn. |
 | B · Backend and storage, technical lead | Verify the fresh-start, saved transcript and debrief, then capture representative request and response fixtures with A. | Current app and shared API boundary | All routes and persisted evidence work. Retry, duplicate Finish, restart, and provider-failure checks pass. Own integration calls. |
 | C · Patient engine and voice | Use the actual demo key for one short spoken round trip via A’s recorder or a disposable local browser harness. Record models, first timing, and any failing stage. | Key, microphone permissions, sample question and two lines from D | Shared voice/text engine passes the disclosure tests. STT, expressive synthesis, stage timings, and authored fallback work on the demo laptop. |
-| D · Clinical content and evaluation | Review the existing source record, case and four learning targets. Collect unfamiliar questions from a teammate and arrange a short reviewer slot. | Source links below and access to a mentor or medically trained reviewer | Reviewed case and notes, evidence examples and debrief validator tests. Own the clinical wording and the two-minute rehearsal. |
+| D · Clinical content and evaluation | Review the case and four learning targets. Collect unfamiliar questions from a teammate and arrange a short reviewer slot. | Reference links below and access to a mentor or medically trained reviewer | Reviewed case, evidence examples and debrief validator tests. Own the clinical wording and the two-minute rehearsal. |
 | E · Optional integration and demo owner | Set up the demo laptop, shared test data, issue list, and timing sheet. | Contracts and all owners | Clean-start test, backup video, and two rehearsals complete. With four people, B runs integration, A records, and D rehearses. |
 
 | Elapsed | Work in parallel | Checkpoint on the demo laptop |
@@ -50,7 +50,7 @@ Use owners A–D from minute zero. Each owns their implementation and tests. The
 
 ## 3. Get the medical source material in 30 minutes
 
-D owns this once during authoring. Start with **one** English MedlinePlus Health Topic, **Hay Fever**. It supports the planned learning point about eye symptoms. Add up to two other approved English topic summaries only if the reviewer identifies a specific gap. Patient identity, timeline, quotations, exposures, and responses are invented by the team. The source notes support teaching points.
+D owns this optional research during authoring. Start with **one** English MedlinePlus Health Topic, **Hay Fever**, to check the case's eye-symptom question. Consult up to two other approved English topic summaries if the reviewer identifies a specific gap. The team invents the patient identity, timeline, quotations, exposures, and responses.
 
 | Use | Where to go |
 |---|---|
@@ -117,31 +117,13 @@ else:
     raise SystemExit("Approved summary unavailable. Use the manual fallback.")
 ```
 
-**Minutes 20–30 · Curate.** Read the extracted text against the official Summary and save two brief paraphrases. At minute 30, or immediately if the query fails twice, open the linked topic page, copy the **Summary** into temporary working notes, and do the same review manually. Keep linked third-party material as separate title/URL references. In particular, the A.D.A.M. encyclopedia on MedlinePlus has separate rights. Package only the reviewed notes. Ingestion, crawling, and network access to medical sites stay outside the demo runtime. [MedlinePlus reuse guidance](https://medlineplus.gov/about/using/usingcontent/)
-
-Example source record, with the access date shown for the verification of this plan. Set the date to the team’s actual access date when curating and fill in reviewer details after review.
-
-```json
-{
-  "source_id": "mlp_hay_fever",
-  "title": "Hay Fever",
-  "publisher": "MedlinePlus, U.S. National Library of Medicine",
-  "url": "https://medlineplus.gov/hayfever.html",
-  "access_date": "2026-11-28",
-  "rights_note": "U.S. public-domain Health Topic summary. Courtesy of MedlinePlus from the National Library of Medicine.",
-  "notes": [
-    {"id": "pollen", "text": "Plant pollen can trigger seasonal hay fever."},
-    {"id": "eye_symptoms", "text": "Itchy or watery eyes can accompany the nasal symptoms of hay fever."}
-  ],
-  "reviewed_by": null
-}
-```
+**Minutes 20–30 · Review.** Check the extracted text against the official Summary and use it to review the case checklist. At minute 30, or immediately if the query fails twice, open the linked topic page and review the **Summary** manually. Keep any reference links in the team's authoring notes. Ingestion, crawling, and network access to medical sites stay outside the demo runtime. [MedlinePlus reuse guidance](https://medlineplus.gov/about/using/usingcontent/)
 
 ## 4. Author Maya and control what she reveals
 
-The server fixture contains the original fictional case, canonical lines, optional variants, tested aliases and four checklist topics. Facts are keyed by stable IDs. For example, `park` has topic `triggers`, an authored line about cycling through the park, and complete-question aliases such as “What sets it off?”. The public endpoint projects only the case ID, title and briefing. Pass the voice direction only to synthesis and retain fixture IDs so saved transcripts still resolve after restart. [Maya’s case fixture](../backend/fixtures/cases/spring-sneezing-v1.json) · [Source fixture](../backend/fixtures/sources/medlineplus.json)
+The server fixture contains the original fictional case, canonical lines, optional variants, tested aliases and four checklist topics. Facts are keyed by stable IDs. For example, `park` has topic `triggers`, an authored line about cycling through the park, and complete-question aliases such as “What sets it off?”. The public endpoint projects only the case ID, title and briefing. Pass the voice direction only to synthesis and retain fixture IDs so saved transcripts still resolve after restart. [Maya’s case fixture](../backend/fixtures/cases/spring-sneezing-v1.json)
 
-D asks an Avelios mentor or medically trained reviewer to read the case, try two questions in their own words, and check the four learning targets and each referenced note. Ask specifically whether the trigger answer gives too much away, whether the negatives are plausible, and whether the eye question follows naturally. Record approval or edits in the fixture review record. If a reviewer is unavailable, label the case as a team-authored draft and report that limitation at handoff.
+D asks an Avelios mentor or medically trained reviewer to read the case, try two questions in their own words, and check the four learning targets. Ask specifically whether the trigger answer gives too much away, whether the negatives are plausible, and whether the eye question follows naturally. Record approval or edits in the fixture review record. If a reviewer is unavailable, label the case as a team-authored draft and report that limitation at handoff.
 
 ### Question matching and patient generation
 
@@ -161,7 +143,7 @@ fact ID exactly once with a zero-based index into that fact's allowed lines.
 The server renders those lines verbatim.
 ```
 
-On turns with an authorized fact, send the persona, up to six recent visible turns, current learner utterance and authorized lines. The full fixture and teaching notes stay server-side. The example follows an opening question that elicited only the nasal complaint.
+On turns with an authorized fact, send the persona, up to six recent visible turns, current learner utterance and authorized lines. The full case fixture stays server-side. The example follows an opening question that elicited only the nasal complaint.
 
 ```json
 {
@@ -184,7 +166,7 @@ Expected valid output is `{"choices":[{"fact_id":"park","variant_index":0}]}` or
 | `backend/app/main.py`, `models.py`, `storage.py`, `schema.sql` | B · routes, Pydantic contracts, SQLite operations, idempotent schema initialization. |
 | `backend/app/patient.py`, `voice.py` | C · gate, renderer, STT and TTS adapters. |
 | `backend/app/llm.py` | C with D · opt-in adapters for patient variant selection and evidence-linked communication feedback. |
-| `backend/app/debrief.py`, `backend/fixtures/{cases,sources}/` | D with B · versioned JSON, aliases, checklist, feedback validation. |
+| `backend/app/debrief.py`, `backend/fixtures/cases/` | D with B · versioned JSON, aliases, checklist, feedback validation. |
 | `backend/tests/`, `README.md` | Golden transcripts, failure tests, two-terminal run instructions, model settings and demo steps. |
 
 Install FastAPI, Uvicorn, Pydantic, pytest and HTTPX with the committed uv lockfile. The frontend uses its npm lockfile. With both model flags unset, run the authored consultation and checklist with no key. Keep credentials out of `NEXT_PUBLIC_*`, source control, logs and recordings.
@@ -211,7 +193,7 @@ Install the provider SDK with `uv sync --locked --extra voice` and keep `--extra
 
 **Screens.** Show “AI simulation · Fictional patient · AI-generated voice” at Start and in the consultation. Ask the learner to use fictional details. The case card gives the public briefing. Consultation displays both speakers’ turns, recording/processing/playback status, **Hold to talk**, a visible text box, **Play reply**, and **Finish**. Debrief displays coverage, one next question, communication feedback, source attribution, and transcript anchors. Include a **New consultation** action that creates a fresh session.
 
-Public routes below include the Next.js proxy prefix. Public `Turn` fields are `{turn_id,seq,role,text,created_at,client_turn_id}`. Use UTC ISO timestamps and a nullable request ID on the opening. Public `Session` fields are `{session_id,case_id,status,created_at,finished_at,turns,debrief_status,debrief,sources}`. During consultation project only the visible turns. The checklist, matched topics, and disclosure log are private until Finish.
+Public routes below include the Next.js proxy prefix. Public `Turn` fields are `{turn_id,seq,role,text,created_at,client_turn_id}`. Use UTC ISO timestamps and a nullable request ID on the opening. The current [Session contract](contracts/vip-v1.md#shared-json-shapes) defines the response fields. During consultation project only the visible turns. The checklist, matched topics, and disclosure log are private until Finish.
 
 | Route | Request | Result |
 |---|---|---|
@@ -227,7 +209,7 @@ Use `404` for unknown IDs, `409` for appending to a finished session or reusing 
 
 ### Persistence and retries
 
-Apply one `schema.sql` at startup using `CREATE TABLE IF NOT EXISTS` and enable foreign keys on each connection. Put the DB under an ignored local data directory, with its path resolved relative to the backend. Validate JSON fixtures against Pydantic and check that all checklist, gate and source IDs resolve at startup.
+Apply one `schema.sql` at startup using `CREATE TABLE IF NOT EXISTS` and enable foreign keys on each connection. Put the DB under an ignored local data directory, with its path resolved relative to the backend. Validate JSON fixtures against Pydantic and check that checklist topics resolve to case facts at startup.
 
 | SQLite table | Minimum columns and invariants |
 |---|---|
@@ -258,9 +240,9 @@ Disable automatic SDK retries or bound them within each deadline. Keep the clien
 
 ## 6. Build the debrief from evidence
 
-Use two distinct events: the student **asked** a recognized topic, and the patient **disclosed** a fact in a saved reply. Compute both from SQLite. An opening greeting has no elicited fact. A checklist item is missed when the frozen session contains no recognized student question for its topic. If a topic was asked but its expected fact was never emitted, show **asked, answer unconfirmed**. Clinical feedback and communication feedback serve different purposes. “Your open question gave Maya room to describe her complaint” needs transcript evidence. “Itchy eyes can accompany hay fever” needs a reviewed source note.
+Track two events. The student **asked** a recognized topic, and the patient **disclosed** a fact in a saved reply. Compute both from SQLite. An opening greeting has no elicited fact. A checklist item is missed when the frozen session contains no recognized student question for its topic. If a topic was asked but its expected fact was never emitted, show **asked, answer unconfirmed**. “Your open question gave Maya room to describe her complaint” needs transcript evidence.
 
-**Backend input after Finish.** Compute the checklist first with saved turn evidence, the full case checklist and reviewed source notes. When `VIP_FEEDBACK_MODEL` is enabled, send the chronological transcript with IDs, roles and text plus the computed `asked`, `elicited` and `missed` coverage as JSON data. The provider returns only communication observations. Coverage and clinical teaching remain determined by the server. In the golden encounter, coverage includes `triggers → t4`, `park → t5`, and missed `eye_symptoms`. The frontend receives the validated result and referenced source details.
+**Backend input after Finish.** Compute the checklist from saved turn evidence and the full case checklist. When `VIP_FEEDBACK_MODEL` is enabled, send the chronological transcript with IDs, roles and text plus the computed `topics_asked_about`, `patient_facts_revealed` and `topics_to_review` coverage as JSON data. The provider returns only communication observations. In the golden encounter, coverage includes `triggers → t4`, `park → t5`, and missed `eye_symptoms`. The frontend receives the validated result.
 
 **Communication feedback prompt**
 
@@ -274,31 +256,31 @@ coverage is fixed. Leave clinical diagnosis, treatment, and scoring to the
 application.
 ```
 
-Example assembled debrief for the two-minute script. Only `communication` can come from the model. In these examples turn IDs are shortened for readability. The app uses the actual saved IDs.
+Example `consultation_feedback` for the two-minute script. Only `communication_feedback` can come from the model. This example uses shortened turn IDs. The app uses the actual saved IDs.
 
 ```json
 {
-  "asked":[
-    {"topic":"complaint","student_turn_ids":["t2"]},
-    {"topic":"triggers","student_turn_ids":["t4"]},
-    {"topic":"timing","student_turn_ids":["t6"]},
-    {"topic":"remedies","student_turn_ids":["t6"]}
+  "topics_asked_about":[
+    {"topic_name":"complaint","student_question_turn_ids":["t2"]},
+    {"topic_name":"triggers","student_question_turn_ids":["t4"]},
+    {"topic_name":"timing","student_question_turn_ids":["t6"]},
+    {"topic_name":"remedies","student_question_turn_ids":["t6"]}
   ],
-  "elicited":[
-    {"fact":"nasal","patient_turn_ids":["t3"]},
-    {"fact":"park","patient_turn_ids":["t5"]},
-    {"fact":"onset","patient_turn_ids":["t7"]},
-    {"fact":"no_remedy","patient_turn_ids":["t7"]}
+  "patient_facts_revealed":[
+    {"patient_fact_id":"nasal","patient_reply_turn_ids":["t3"]},
+    {"patient_fact_id":"park","patient_reply_turn_ids":["t5"]},
+    {"patient_fact_id":"onset","patient_reply_turn_ids":["t7"]},
+    {"patient_fact_id":"no_remedy","patient_reply_turn_ids":["t7"]}
   ],
-  "missed":[{"topic":"eye_symptoms","question":"Have your eyes been itchy or watery?","teaching_ref":["mlp_hay_fever","eye_symptoms"]}],
-  "communication":{
+  "topics_to_review":[{"topic":"eye_symptoms","question":"Have your eyes been itchy or watery?"}],
+  "communication_feedback":{
     "strength":{"observation":"Your opening invited Maya to describe the problem in her own words.","quote":"What brings you in?","turn_id":"t2"},
     "improvement":{"observation":"Ask about onset and remedies one at a time to give each answer room.","quote":"When did it start, and have you tried anything for it?","turn_id":"t6"}
   }
 }
 ```
 
-B and D verify that the Pydantic communication output cites a real student turn and that each quote appears in that turn. The server builds asked and elicited coverage directly from saved events and resolves each missed question and teaching reference from the case fixtures. Render clickable transcript anchors for communication observations. Check the observations’ wording in the human-reviewed golden tests as well as validating the IDs.
+B and D verify that the Pydantic communication output cites a real student turn and that each quote appears in that turn. The server builds asked and elicited coverage directly from saved events and resolves each missed question from the case fixture. Render clickable transcript anchors for communication observations. Check the observations’ wording in the human-reviewed golden tests as well as validating the IDs.
 
 **Deterministic fallback.** Render the same coverage arrays and reviewed next questions from stored events. For communication, two simple rules cover the demo: an actual open complaint question supports the strength, and two matched question clauses in the same turn support the improvement. Each rule quotes that turn and records its ID. If a rule has no evidence, use null and show “Insufficient evidence for this observation.” Mark this mode **Checklist feedback** and store it with the frozen transcript.
 
@@ -312,7 +294,7 @@ Run the scripted text suite at each integration checkpoint. Use a temporary SQLi
 | Paraphrase and ambiguity | In fresh sessions, “What sets it off?” and “Is there a place where it flares up?” both reveal `park`. “What do you mean by that?” with no clear referent asks for clarification. |
 | Consistency and unknowns | Ask about wheezing, revisit several other topics, then ask “So you were wheezing, right?” Both answers agree with `no_wheeze`. Asking for blood type produces uncertainty and zero disclosures. |
 | Voice/text parity | Speak and type the same targeted question in two sessions. Compare normalized STT text and saved topic/fact IDs. Listen for English intelligibility, Maya’s voice direction, and fidelity to the saved reply. |
-| Evidence | Golden run misses only eye symptoms. Try a nonexistent turn ID, a wrong-role citation and an invented quote in separate model responses. Each selects deterministic communication feedback. Separately check that every stored coverage row and teaching reference is assembled from the validated server data. |
+| Evidence | Golden run misses only eye symptoms. Try a nonexistent turn ID, a wrong-role citation and an invented quote in separate model responses. Each selects deterministic communication feedback. Separately check each coverage row against saved turns and each missed question against the validated case checklist. |
 | Persistence and races | Refresh mid-session, retry the same UUID, then Finish twice and restart. Confirm one ordered pair per submission and one stable debrief. A new turn after Finish receives 409. |
 | Failure recovery | Deny mic, fail STT, block playback, fail TTS, disconnect provider, and force a debrief timeout separately. Check transcript integrity and continue by typing. Inspect DB and app logs for accidental audio retention. |
 | Latency | In hour one, log the first cold spoken round trip. In hour seven, run ten warm turns using the same headset and short questions. Use the browser clock for release to first playback, and record STT, patient, save and TTS durations separately. Failures count as misses. |
@@ -328,7 +310,7 @@ Run the scripted text suite at each integration checkpoint. Use a temporary SQLi
 | 0:15–0:35 | Ask aloud, “What brings you in?” Maya describes sneezing and a runny nose. Point to the saved pair, turns 2–3. |
 | 0:35–0:55 | Ask, “What sets it off?” Hear the park detail for the first time. Point to turns 4–5. |
 | 0:55–1:15 | Type, “When did it start, and have you tried anything for it?” Maya answers both parts in the same session, turns 6–7. Deliberately leave eye symptoms unexplored. |
-| 1:15–1:45 | Click Finish. Open the park evidence. Show the missed eye question and its source note. Click the communication improvement to highlight the compound question. |
+| 1:15–1:45 | Click Finish. Open the park evidence. Show the missed eye question. Click the communication improvement to highlight the compound question. |
 | 1:45–2:00 | End with what the student can practise next: “On the next run, I’ll ask about itchy or watery eyes and give Maya one question at a time.” |
 
-A records the full fictional encounter with computer audio and headset mic, checks that both voices are audible, and stores the video locally outside the app’s session data. Keep the clip queued and text entry visible. B hands over the launch instructions, model IDs that passed the actual-key test, and fallback switch. C hands over measured latency and known audio limits. D hands over reviewed source notes, review status, and the golden transcript. A second operator does the final cold start and offline video playback before the team calls the product ready.
+A records the full fictional encounter with computer audio and headset mic, checks that both voices are audible, and stores the video locally outside the app’s session data. Keep the clip queued and text entry visible. B hands over the launch instructions, model IDs that passed the actual-key test, and fallback switch. C hands over measured latency and known audio limits. D hands over the case review status and the golden transcript. A second operator does the final cold start and offline video playback before the team calls the product ready.

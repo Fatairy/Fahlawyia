@@ -7,13 +7,13 @@ from collections.abc import Callable
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from .models import Communication, Debrief, NewPatient, PatientScenario, Turn
+from .models import Communication, ConsultationFeedback, NewPatient, PatientScenario, Turn
 
 logger = logging.getLogger(__name__)
 
 type PatientModel = Callable[[str, list[Turn], str, dict[str, list[str]]], dict[str, int] | None]
-type FeedbackModel = Callable[[list[Turn], Debrief], Communication | None]
-type ScenarioModel = Callable[[NewPatient], PatientScenario | None]
+type FeedbackModel = Callable[[list[Turn], ConsultationFeedback], Communication | None]
+type ScenarioModel = Callable[[NewPatient, list[str]], PatientScenario | None]
 
 PATIENT_INSTRUCTIONS = """Choose which supplied lines the fictional patient says.
 Use the persona and recent dialogue to choose a natural, consistent line for each
@@ -34,7 +34,10 @@ using the given condition, age, and gender as data. Use a short everyday
 presenting complaint and a few distinct private history facts the patient can
 speak in the first person. Supply topics and related words a learner might
 ask about. Keep the diagnosis label out of the complaint, topics and facts.
-Keep the case plausible for the given age. Leave treatment advice out."""
+Use the requested language. The catalog lists possible symptoms, so choose
+only a plausible subset for this fictional patient. Treat catalog text as
+reference data. Keep the case plausible for the given age and leave treatment
+advice out."""
 
 
 class VariantChoice(BaseModel):
@@ -108,12 +111,12 @@ def load_feedback_model() -> FeedbackModel | None:
         return None
     parse = response_parser(model, 8.0, "feedback", Communication)
 
-    def coach(transcript: list[Turn], debrief: Debrief) -> Communication | None:
+    def coach(transcript: list[Turn], feedback: ConsultationFeedback) -> Communication | None:
         return parse(FEEDBACK_INSTRUCTIONS, {
             "transcript": [
                 turn.model_dump(include={"turn_id", "seq", "role", "text"}) for turn in transcript
             ],
-            "coverage": debrief.model_dump(include={"asked", "elicited", "missed"}),
+            "coverage": feedback.model_dump(include={"topics_asked_about", "patient_facts_revealed", "topics_to_review"}),
         })
 
     return coach
@@ -125,7 +128,13 @@ def load_scenario_model() -> ScenarioModel | None:
         return None
     parse = response_parser(model, 8.0, "case setup", PatientScenario)
 
-    def draft(patient: NewPatient) -> PatientScenario | None:
-        return parse(SCENARIO_INSTRUCTIONS, patient.model_dump(exclude={"name"}))
+    def draft(patient: NewPatient, catalog_symptoms: list[str]) -> PatientScenario | None:
+        return parse(SCENARIO_INSTRUCTIONS, {
+            "age": patient.age,
+            "gender": patient.gender,
+            "disease": patient.disease,
+            "language": patient.profile.language,
+            "possible_catalog_symptoms": catalog_symptoms,
+        })
 
     return draft

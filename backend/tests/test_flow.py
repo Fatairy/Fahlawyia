@@ -16,13 +16,13 @@ def test_text_session_is_selective_evidence_linked_and_durable(tmp_path):
     db_path = tmp_path / "vip.sqlite3"
     with TestClient(create_app(db_path)) as client:
         assert client.get("/health").json() == {"status": "ok"}
-        case = client.get("/cases").json()["cases"][0]
+        case = next(c for c in client.get("/cases").json()["cases"] if c["case_id"] == CASE_ID)
         assert set(case) == {"case_id", "title", "public_briefing"}
         created = client.post("/sessions", json={"case_id": CASE_ID})
         assert created.status_code == 201
         session = created.json()
         assert [turn["role"] for turn in session["turns"]] == ["patient"]
-        assert session["sources"] == []
+        assert "sources" not in session
         path = f"/sessions/{session['session_id']}"
         assert client.post(f"{path}/finish").status_code == 409
 
@@ -54,8 +54,14 @@ def test_text_session_is_selective_evidence_linked_and_durable(tmp_path):
             "patient_turn_ids": [trigger["patient_turn"]["turn_id"]],
             "display_text": trigger["patient_turn"]["text"],
         } in debrief["elicited"]
-        assert [item["topic"] for item in debrief["missed"]] == ["eye_symptoms"]
-        assert result["sources"][0]["notes"][0]["id"] == "eye_symptoms"
+        assert result["consultation_feedback"]["topics_to_review"] == [
+            {"topic": "eye_symptoms", "question": "Have your eyes been itchy or watery?"}
+        ]
+        assert debrief["missed"][0]["teaching_ref"] is None
+        assert "sources" not in result
+        schemas = client.get("/openapi.json").json()["components"]["schemas"]
+        assert {"Source", "SourceNote"}.isdisjoint(schemas)
+        assert set(schemas["ChecklistItem"]["properties"]) == {"topic", "question"}
         assert debrief["communication"]["strength"]["turn_id"] == complaint["student_turn"]["turn_id"]
         assert debrief["communication"]["improvement"]["turn_id"] == compound["student_turn"]["turn_id"]
 
@@ -197,25 +203,42 @@ def test_legacy_database_keeps_finished_checklist(tmp_path):
     with TestClient(create_app(db_path)) as client:
         path = start_session(client)
         trigger = ask(client, path, "1", "What makes it worse?")
-        result = client.post(f"{path}/finish").json()
+        result = client.post(f"{path}/finish", json={"student_name": "Jordan", "diagnosis": "Hay fever"}).json()
 
     # Simulate the prior schema and stored debrief JSON before restarting.
     with sqlite3.connect(db_path) as connection:
-        connection.execute("DROP TABLE model_feedback")
+        connection.executescript("""
+            DROP TABLE model_communication_feedback;
+            ALTER TABLE consultation_feedback RENAME TO debriefs;
+            ALTER TABLE debriefs RENAME COLUMN feedback_json TO payload_json;
+            ALTER TABLE turns DROP COLUMN audio_sha256;
+            ALTER TABLE turns RENAME COLUMN topics_asked_about_json TO topic_ids_json;
+            ALTER TABLE turns RENAME COLUMN revealed_patient_fact_ids_json TO fact_ids_json;
+        """)
         legacy = result["debrief"]
         for item in legacy["elicited"]:
             del item["display_text"]
+        legacy["missed"][-1]["teaching_ref"] = ["mlp_hay_fever", "eye_symptoms"]
         connection.execute("UPDATE debriefs SET payload_json = ?", (json.dumps(legacy),))
 
     with TestClient(create_app(db_path)) as restarted:
         retrieved = restarted.get(path).json()
         assert retrieved["debrief_status"] == "checklist"
+        assert retrieved["score"] == 100
+        assert retrieved["consultation_feedback"]["patient_facts_revealed"][0]["patient_fact_id"] == "park"
+        assert retrieved["consultation_feedback"]["topics_to_review"][-1] == {
+            "topic": "eye_symptoms",
+            "question": "Have your eyes been itchy or watery?",
+        }
+        assert retrieved["debrief"]["missed"][-1]["teaching_ref"] is None
         assert retrieved["debrief"]["elicited"] == [{
             "fact": "park",
             "patient_turn_ids": [trigger["patient_turn"]["turn_id"]],
             "display_text": None,
         }]
         assert restarted.post(f"{path}/finish").json() == retrieved
+    with sqlite3.connect(db_path) as connection:
+        assert not connection.execute("PRAGMA foreign_key_check").fetchall()
 
 
 def start_session(client: TestClient) -> str:

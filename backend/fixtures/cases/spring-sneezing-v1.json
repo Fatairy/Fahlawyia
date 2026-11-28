@@ -61,8 +61,8 @@
   },
   "checklist": [
     {"topic": "timing", "question": "When did it start?"},
-    {"topic": "triggers", "question": "Where or when is it worse?", "teaching_ref": ["mlp_hay_fever", "pollen"]},
+    {"topic": "triggers", "question": "Where or when is it worse?"},
     {"topic": "remedies", "question": "Have you tried anything for it?"},
-    {"topic": "eye_symptoms", "question": "Have your eyes been itchy or watery?", "teaching_ref": ["mlp_hay_fever", "eye_symptoms"]}
+    {"topic": "eye_symptoms", "question": "Have your eyes been itchy or watery?"}
   ]
 }

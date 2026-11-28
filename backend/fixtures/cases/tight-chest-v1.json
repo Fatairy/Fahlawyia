@@ -1,0 +1,201 @@
+{
+  "case_id": "tight-chest-v1",
+  "title": "“It’s probably nothing” (ground-truth test case)",
+  "public_briefing": "Karl Hartmann, 57, a delivery driver, attends his GP because his wife insisted. He says he is only here about “a bit of tightness”. Take a full history.",
+  "opening_line": "Morning. Look, it's probably nothing, my wife just made me come.",
+  "persona": "Karl Hartmann, 57, fictional. Delivery-van driver for 30 years, lives in Munich with his wife Renate, two grown children. Gruff, proud and practical, with dry humour. He DOWNPLAYS everything (\"it's nothing\", \"just my age\"), jokes to dodge worry, and dislikes doctors and fuss. He answers briefly and only opens up when the student is patient, kind, or asks directly. He uses plain words and has no medical vocabulary. He gets slightly defensive about smoking and about forgetting his tablets, but does not lie when asked directly and calmly. Underneath, he is a little scared because his father died young.",
+  "profile": {
+    "name": "Karl Hartmann",
+    "age": 57,
+    "gender": "male",
+    "language": "en",
+    "occupation": "delivery driver",
+    "personality": [
+      "downplaying",
+      "stoic"
+    ],
+    "emotional_state": "dismissive on the surface, quietly scared of a heart problem",
+    "situation": "A busy morning surgery. His wife Renate made him book the appointment and he would rather be at work.",
+    "accent": "light German accent"
+  },
+  "voice_direction": "Middle-aged German-speaking man speaking English with a light accent. Gruff, deadpan and a bit tired. Speak briskly and play things down; let a hint of worry slip through on the serious subjects. Short sentences, occasional dry chuckle.",
+  "facts": {
+    "complaint": {
+      "topic": "complaint",
+      "line": "I get a tightness in the middle of my chest. It feels like a band or a weight pressing on me, not a sharp stabbing pain.",
+      "aliases": [
+        "What brings you in?",
+        "What brings you in today?",
+        "How can I help?",
+        "What is bothering you?"
+      ],
+      "variants": [
+        "Just a bit of tightness in the middle of my chest. Like a weight pressing on it, not a stabbing pain."
+      ]
+    },
+    "onset": {
+      "topic": "timing",
+      "line": "It started about three weeks ago, and it has happened maybe ten times since, so it is getting more frequent.",
+      "aliases": [
+        "When did it start?",
+        "When did you first notice it?",
+        "How long has this been going on?"
+      ]
+    },
+    "exertion": {
+      "topic": "triggers",
+      "line": "It comes on when I climb stairs, carry parcels up to flats, or walk fast uphill. It does not come when I sit still.",
+      "aliases": [
+        "What brings it on?",
+        "What makes it worse?",
+        "Does it happen when you exercise?",
+        "What brings it on, and what makes it go away?"
+      ]
+    },
+    "duration": {
+      "topic": "duration",
+      "line": "Each time it lasts about five minutes, and it goes away if I stop and rest.",
+      "aliases": [
+        "How long does each episode last?",
+        "How long does it last?",
+        "What makes it go away?",
+        "Does it get better with rest?"
+      ]
+    },
+    "radiation": {
+      "topic": "radiation",
+      "line": "Sometimes it spreads into my left arm and up into my jaw.  I have been blaming the steering wheel.",
+      "aliases": [
+        "Does it spread anywhere, such as the arm or jaw?",
+        "Does it spread anywhere?",
+        "Does it go into your arm?"
+      ]
+    },
+    "breathless": {
+      "topic": "associated",
+      "line": "I get a bit short of breath and sweaty when it happens, and I feel I have to stop. No fainting, no palpitations, no cough, no swollen legs.",
+      "aliases": [
+        "Any breathlessness, sweating, or fainting with it?",
+        "Do you get short of breath?",
+        "Does it make you sweat?"
+      ]
+    },
+    "not_pleuritic": {
+      "topic": "character",
+      "line": "It does not change when I breathe in or press on my chest, and it does not hurt when I swallow. It is not like burning.",
+      "aliases": [
+        "What does the pain feel like, and does it change with breathing?",
+        "Does it change with breathing?",
+        "Does it hurt when you breathe in?"
+      ]
+    },
+    "self_treatment": {
+      "topic": "remedies",
+      "line": "I tried a couple of antacid tablets because I thought it was indigestion. They did nothing.",
+      "aliases": [
+        "Have you tried anything for it?",
+        "Have you taken anything for this?"
+      ]
+    },
+    "smoking": {
+      "topic": "smoking",
+      "line": "I smoke about twenty cigarettes a day, and I have done for around thirty-five years. I have never managed to quit.",
+      "aliases": [
+        "Do you smoke?",
+        "How much do you smoke?",
+        "Have you ever smoked?"
+      ],
+      "variants": [
+        "About twenty cigarettes a day, for thirty-five years or so. Never quite managed to give it up."
+      ]
+    },
+    "alcohol": {
+      "topic": "alcohol",
+      "line": "Two or three beers most evenings, more at weekends. Nothing wild.",
+      "aliases": [
+        "Do you drink alcohol?",
+        "How much do you drink?"
+      ]
+    },
+    "medication": {
+      "topic": "medication",
+      "line": "I take a small white tablet for blood pressure, one a day, but I forget it most days. I do not remember the name. No other medicines, no supplements.",
+      "aliases": [
+        "What medicines do you take, and do you take them?",
+        "Do you take any medication?",
+        "What medicines do you take?"
+      ]
+    },
+    "past_history": {
+      "topic": "past_history",
+      "line": "High blood pressure for about ten years. High cholesterol was mentioned once but I never followed it up. No diabetes, no previous heart problems, no operations. No allergies that I know of.",
+      "aliases": [
+        "Do you have other medical conditions?",
+        "Any past medical problems?",
+        "Have you been diagnosed with high blood pressure?"
+      ]
+    },
+    "family": {
+      "topic": "family_history",
+      "line": "My father died of a heart attack at 61, and his brother also had heart trouble. My mother is alive, with arthritis.",
+      "aliases": [
+        "Is there heart disease in your family?",
+        "Any family history of heart disease?"
+      ]
+    },
+    "lifestyle": {
+      "topic": "lifestyle",
+      "line": "I sit all day driving, I eat a lot of takeaway and schnitzel, and I do no exercise. I have put on some weight in the last few years.",
+      "aliases": [
+        "How active are you?",
+        "What is your diet like?"
+      ]
+    },
+    "impact": {
+      "topic": "daily_impact",
+      "line": "I now stop on the stairs at work and pretend I am checking my phone. It has not made me miss work yet. I sleep fine.",
+      "aliases": [
+        "How does this affect your daily life?",
+        "How does it affect your work?"
+      ]
+    },
+    "concern": {
+      "topic": "concerns",
+      "line": "I am a bit worried it is my heart, like my father, but I do not want to say it out loud. Renate noticed me rubbing my chest and insisted I come.",
+      "aliases": [
+        "What are you worried about?",
+        "What do you think might be causing this?"
+      ]
+    }
+  },
+  "checklist": [
+    {
+      "topic": "character",
+      "question": "What does the pain feel like, and does it change with breathing?"
+    },
+    {
+      "topic": "triggers",
+      "question": "What brings it on, and what makes it go away?"
+    },
+    {
+      "topic": "radiation",
+      "question": "Does it spread anywhere, such as the arm or jaw?"
+    },
+    {
+      "topic": "associated",
+      "question": "Any breathlessness, sweating, or fainting with it?"
+    },
+    {
+      "topic": "smoking",
+      "question": "Do you smoke?"
+    },
+    {
+      "topic": "medication",
+      "question": "What medicines do you take, and do you take them?"
+    },
+    {
+      "topic": "family_history",
+      "question": "Is there heart disease in your family?"
+    }
+  ]
+}

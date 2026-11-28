@@ -1,0 +1,169 @@
+{
+  "case_id": "lena-bauchschmerzen-de-v1",
+  "title": "Bauchschmerzen, die nicht weggehen (Deutsch, schüchterne junge Frau)",
+  "public_briefing": "Lena Vogel, 24, Studentin, kommt in die Hausarztpraxis wegen wiederkehrender Bauchschmerzen. Sie wirkt schüchtern und angespannt. Führen Sie die Anamnese auf Deutsch.",
+  "opening_line": "Hallo... ähm, ich hab da so Bauchschmerzen. Tut mir leid, dass ich Ihre Zeit in Anspruch nehme.",
+  "persona": "Lena Vogel, 24, fiktiv. Masterstudentin der Biologie in München, wohnt in einer WG, steht ihrer älteren Schwester sehr nah. Sehr schüchtern und entschuldigt sich ständig, hasst Aufmerksamkeit und findet Themen wie Stuhlgang oder Körper peinlich. Gewissenhaft, Perfektionistin, steht unter starkem Prüfungsstress.",
+  "profile": {
+    "name": "Lena Vogel",
+    "age": 24,
+    "gender": "female",
+    "language": "de",
+    "occupation": "Studentin (Biologie)",
+    "personality": [
+      "shy",
+      "anxious"
+    ],
+    "emotional_state": "nervös und verlegen, hat Angst, zur Last zu fallen, und heimlich Angst vor etwas Ernstem",
+    "situation": "Hausarztpraxis, erster Besuch bei diesem Arzt. Sie hat den Termin mehrfach verschoben und sich erst nach der dritten schlaflosen Nacht getraut."
+  },
+  "facts": {
+    "complaint": {
+      "topic": "complaint",
+      "line": "Ich habe seit ein paar Wochen krampfartige Bauchschmerzen, meistens im Unterbauch.",
+      "aliases": [
+        "Was führt Sie zu mir?",
+        "Was bringt Sie heute hierher?",
+        "Wie kann ich Ihnen helfen?",
+        "Weshalb sind Sie hier?"
+      ]
+    },
+    "onset": {
+      "topic": "timing",
+      "line": "Es fing vor etwa sechs Wochen an, ungefähr als die Prüfungsphase losging. Seitdem kommt es mehrmals pro Woche.",
+      "aliases": [
+        "Seit wann haben Sie die Schmerzen?",
+        "Wann hat es angefangen?",
+        "Wie lange haben Sie schon Bauchschmerzen?"
+      ],
+      "variants": [
+        "Ähm, vor ungefähr sechs Wochen, am Anfang der Prüfungsphase. Seither habe ich das mehrmals in der Woche."
+      ]
+    },
+    "character": {
+      "topic": "character",
+      "line": "Es sind Krämpfe, wie ein Ziehen, die kommen und gehen. Nicht stechend und nicht dauerhaft.",
+      "aliases": [
+        "Wie fühlen sich die Schmerzen an?",
+        "Wie würden Sie die Schmerzen beschreiben?"
+      ]
+    },
+    "eating": {
+      "topic": "triggers",
+      "line": "Es wird oft nach dem Essen schlimmer, besonders nach Milchprodukten oder Pizza, und wenn ich gestresst bin.",
+      "aliases": [
+        "Was löst die Schmerzen aus oder verschlimmert sie?",
+        "Wird es nach dem Essen schlimmer?",
+        "Was macht es schlimmer?"
+      ]
+    },
+    "relief": {
+      "topic": "relief",
+      "line": "Wärme hilft ein bisschen, zum Beispiel eine Wärmflasche. Nach dem Stuhlgang wird es oft besser.",
+      "aliases": [
+        "Was hilft gegen die Schmerzen?",
+        "Was macht es besser?"
+      ]
+    },
+    "bowels": {
+      "topic": "bowel_habit",
+      "line": "Mein Stuhlgang ist unregelmäßig, mal Durchfall, mal Verstopfung, und ich habe oft einen aufgeblähten Bauch. Das ist mir ziemlich unangenehm.",
+      "aliases": [
+        "Wie ist Ihr Stuhlgang?",
+        "Haben Sie Durchfall oder Verstopfung?",
+        "Wie hat sich Ihr Stuhlgang verändert?"
+      ],
+      "variants": [
+        "Das ist mir ein bisschen peinlich. Mal habe ich Durchfall, mal Verstopfung, und mein Bauch ist oft aufgebläht."
+      ]
+    },
+    "no_blood": {
+      "topic": "red_flags",
+      "line": "Ich habe kein Blut im Stuhl gesehen, keinen schwarzen Stuhl und kein Fieber, und nachts weckt es mich nicht auf. Mein Gewicht ist gleich geblieben.",
+      "aliases": [
+        "Gibt es Blut im Stuhl, Fieber oder Gewichtsverlust?",
+        "Haben Sie Blut im Stuhl bemerkt?",
+        "Haben Sie Fieber?",
+        "Haben Sie abgenommen?"
+      ]
+    },
+    "nausea": {
+      "topic": "associated",
+      "line": "Manchmal ist mir leicht übel, aber ich muss mich nicht übergeben. Ich habe auch keinen Ausschlag und keine Gelenkschmerzen.",
+      "aliases": [
+        "Ist Ihnen übel?",
+        "Haben Sie Übelkeit?",
+        "Mussten Sie sich übergeben?"
+      ]
+    },
+    "stress": {
+      "topic": "psychosocial",
+      "line": "Ich habe gerade Masterprüfungen und schlafe schlecht. Ich mache mir viel Druck. Das macht es bestimmt schlimmer.",
+      "aliases": [
+        "Wie geht es Ihnen sonst, gibt es Stress?",
+        "Haben Sie zurzeit Stress?",
+        "Wie schlafen Sie?"
+      ]
+    },
+    "medication": {
+      "topic": "medication",
+      "line": "Ich nehme die Pille und manchmal Ibuprofen gegen die Schmerzen, vielleicht zweimal pro Woche. Sonst nichts, keine Allergien.",
+      "aliases": [
+        "Welche Medikamente nehmen Sie?",
+        "Nehmen Sie Medikamente?",
+        "Haben Sie Allergien?"
+      ]
+    },
+    "habits": {
+      "topic": "lifestyle",
+      "line": "Ich rauche nicht, trinke selten Alkohol und trinke ziemlich viel Kaffee, drei bis vier Tassen am Tag.",
+      "aliases": [
+        "Rauchen Sie?",
+        "Trinken Sie Alkohol?",
+        "Wie viel Kaffee trinken Sie?"
+      ]
+    },
+    "family": {
+      "topic": "family_history",
+      "line": "Bei meiner Mutter wurde ein Reizdarm festgestellt. Sonst gibt es keine Darm- oder Krebserkrankungen in der Familie, soweit ich weiß.",
+      "aliases": [
+        "Gibt es Darmerkrankungen in Ihrer Familie?",
+        "Sind ähnliche Beschwerden in der Familie bekannt?"
+      ]
+    },
+    "concern": {
+      "topic": "concerns",
+      "line": "Ich habe Angst, dass es etwas Schlimmes ist, zum Beispiel Krebs, weil ich das im Internet gelesen habe. Das habe ich bisher niemandem gesagt.",
+      "aliases": [
+        "Was befürchten Sie?",
+        "Was macht Ihnen Sorgen?"
+      ]
+    }
+  },
+  "checklist": [
+    {
+      "topic": "character",
+      "question": "Wie fühlen sich die Schmerzen an?"
+    },
+    {
+      "topic": "triggers",
+      "question": "Was löst die Schmerzen aus oder verschlimmert sie?"
+    },
+    {
+      "topic": "bowel_habit",
+      "question": "Wie ist Ihr Stuhlgang?"
+    },
+    {
+      "topic": "red_flags",
+      "question": "Gibt es Blut im Stuhl, Fieber oder Gewichtsverlust?"
+    },
+    {
+      "topic": "psychosocial",
+      "question": "Wie geht es Ihnen sonst, gibt es Stress?"
+    },
+    {
+      "topic": "concerns",
+      "question": "Was befürchten Sie?"
+    }
+  ]
+}

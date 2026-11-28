@@ -2,7 +2,7 @@
 
 VIP is a history-taking practice tool for medical students. The starter runs an English, typed consultation with Maya, a fictional patient. It saves the transcript in SQLite and produces an evidence-linked debrief when the learner finishes.
 
-The backend supports a doctor workspace for setting up and publishing fictional cases. Published case summaries appear in the existing case list, and consultations use the selected case. [Case authoring endpoints and payload](docs/case-authoring.md) · [Patient creation and scoring endpoints](docs/patient-scoring-api.md)
+The backend supports a doctor workspace for setting up and publishing fictional cases. Published case summaries appear in the existing case list, and consultations use the selected case. [Case authoring endpoints and payload](docs/case-authoring.md) · [Patient creation and scoring endpoints](docs/patient-scoring-api.md) · [Knowledge catalog and feedback fields](docs/knowledge-catalog.md)
 
 ## Run locally
 
@@ -22,7 +22,7 @@ npm ci
 npm run dev -- --hostname localhost
 ```
 
-Open [VIP on localhost](http://localhost:3000). The frontend proxies API requests to FastAPI on port 8000. Set `VIP_API_URL` in the frontend process if you run FastAPI on a different port. Set `VIP_DB_PATH` in the backend process if you want a separate session database. The starter uses authored replies and deterministic feedback, so a local run needs no API key.
+Open [VIP on localhost](http://localhost:3000). The frontend proxies API requests to FastAPI on port 8000. Set `VIP_API_URL` in the frontend process if you run FastAPI on a different port. Set `VIP_DB_PATH` in the backend process if you want a separate session database. A local text run uses authored replies and deterministic feedback without an API key. [Voice setup](docs/voice.md)
 
 ## Test the endpoints
 
@@ -34,7 +34,7 @@ uv run --locked python scripts/smoke_endpoints.py
 
 ## Enable the two model stages
 
-The patient model runs during the consultation. The server first checks what the learner asked and gives the model the approved answer variants for that question. The feedback model runs after Finish and receives the frozen transcript and recorded coverage. The server verifies that each feedback quote appears in its cited student turn. The source-linked checklist stays grounded in recorded disclosures.
+The patient model runs during the consultation. The server first checks what the learner asked and gives the model the approved answer variants for that question. The feedback model runs after Finish and receives the frozen transcript and recorded coverage. The server verifies that each feedback quote appears in its cited student turn. The checklist uses questions and disclosures from saved turns.
 
 To opt in, install the provider SDK from the existing extra and supply your API key in the server environment. Configure either or both model IDs. The values below are examples to verify with your key.
 
@@ -45,9 +45,11 @@ export VIP_FEEDBACK_MODEL=gpt-5-mini
 uv run --locked --extra voice uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Set `OPENAI_API_KEY` in the backend environment before starting. Leave both model variables unset for key-free testing. If a configured provider call fails or its result cannot be validated, VIP uses the approved patient reply or saved checklist. Use fictional practice data. [OpenAI Docs for Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+Set `OPENAI_API_KEY` in the backend environment before starting. Unset the key and both model variables for key-free testing. With only the key set, the voice provider can select the patient’s approved lines. If a provider call fails or its result cannot be validated, VIP uses the authored reply or saved checklist. Use fictional practice data. [OpenAI Docs for Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
 
 ## Start a task
+
+Use the [frontend views and API handoff](docs/frontend-views.md) to map exposed endpoints to screens, forms, and controls.
 
 Use the [ten-hour implementation plan](docs/VIP-10-hour-build-plan.md) for the remaining product work, case authoring, and demo criteria. Use the [four-role workflow](docs/workflow/README.md) to hand work from Planner to Developer to Tester to Reviewer. Each role guide works as a checklist or a prompt. Continue from the recorded plan, commit and evidence when switching people or agents. [Ordered GitHub backlog](docs/backlog.md) · [Pull request template](.github/pull_request_template.md)
 
@@ -64,12 +66,12 @@ uv run --locked python scripts/issue_context.py --next --role frontend
 |---|---|
 | `frontend/app/` | Learner briefing, consultation, and separate debrief. |
 | `backend/app/` | FastAPI contracts, question matching, saved turns, and checklist feedback. |
-| `backend/fixtures/` | Original case, disclosure gates, and source notes. Use fictional data. |
+| `backend/fixtures/` | Original fictional case, disclosure gates, and disease catalog snapshot. |
 | `backend/tests/` | API smoke coverage using temporary SQLite databases. |
 | `scripts/issue_context.py` | Read-only GitHub issue lookup and dependency handoff. |
 | `.github/workflows/checks.yml` | Backend tests and frontend build checks. |
 
-The plan covers speech input and playback, clinical review, and headset rehearsal as subsequent work.
+The plan covers live-key verification, clinical review, and headset rehearsal.
 
 ## Verify changes
 
