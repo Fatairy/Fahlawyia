@@ -37,7 +37,7 @@ export default function StudentPatientListPage() {
     setStarting(caseId);
     setActionError("");
     try {
-      const session = await api.start(caseId);
+      const session = await api.start(caseId, "student");
       router.push("/consultation/" + session.session_id);
     } catch (error) {
       setActionError(readableError(error));
@@ -79,7 +79,7 @@ export default function StudentPatientListPage() {
       {cases && cases.length > 0 && (
         <section className="patient-grid" aria-label="Available patients">
           {cases.map((item) => {
-            const displayName = item.patient_name ?? item.title;
+            const displayName = item.name ?? item.title;
             return (
               <article className="patient-card" key={item.case_id}>
                 <div>
@@ -91,7 +91,7 @@ export default function StudentPatientListPage() {
                       <h2 style={{ marginBottom: "0.15rem", fontSize: "1.1rem" }}>{displayName}</h2>
                       <div className="meta-row">
                         <span className="badge primary">Ready for interview</span>
-                        {item.age && <span className="badge">{item.age} yrs</span>}
+                        {item.age !== undefined && <span className="badge">{item.age} yrs</span>}
                         {item.gender && <span className="badge">{item.gender}</span>}
                       </div>
                     </div>

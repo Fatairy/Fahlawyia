@@ -1,33 +1,26 @@
-"""Select a speaking variant from the answer lines authorized by the patient engine."""
+"""Run the grounded patient reply through the voice provider's text model."""
 
 import json
 
-from ..llm import PATIENT_INSTRUCTIONS
-from ..models import CaseFile, Turn
-from .personas import describe_behaviour, language_rule
+from ..llm import (
+    PatientDraft,
+    PatientGrounding,
+    PatientModel,
+    QuestionRouter,
+    QuestionSelection,
+    build_question_router,
+    grounded_patient_model,
+)
 from .providers import VoiceProvider
 
 
-def select_voice_variants(
-    provider: VoiceProvider,
-    case: CaseFile,
-    _persona: str,
-    recent_turns: list[Turn],
-    question: str,
-    allowed: dict[str, list[str]],
-) -> dict[str, int]:
-    instructions = "\n\n".join((
-        PATIENT_INSTRUCTIONS,
-        "Return a JSON object mapping each supplied fact ID to its integer index.",
-        language_rule(case.profile.language),
-        describe_behaviour(case),
-    ))
-    context = [
-        {"role": "user" if turn.role == "student" else "assistant", "content": turn.text}
-        for turn in recent_turns
-    ]
-    context.append({"role": "user", "content": json.dumps({
-        "student_question": question,
-        "authorized_lines": allowed,
-    }, ensure_ascii=False)})
-    return provider.chat_json(instructions, context)
+def voice_patient_models(provider: VoiceProvider) -> tuple[PatientModel, QuestionRouter]:
+    def ask(instructions: str, payload: dict) -> dict:
+        return provider.chat_json(instructions, [{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}])
+
+    patient = grounded_patient_model(
+        lambda instructions, payload: PatientDraft.model_validate(ask(instructions, payload)),
+        lambda instructions, payload: PatientGrounding.model_validate(ask(instructions, payload)),
+    )
+    router = build_question_router(lambda instructions, payload: QuestionSelection.model_validate(ask(instructions, payload)))
+    return patient, router

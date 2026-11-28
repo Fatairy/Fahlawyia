@@ -9,7 +9,6 @@
         "client_turn_id": "27464702-a519-45e9-ac05-ebdc3b9ab873",
         "text": "What brings you in?"
       },
-      "reply_contains": ["sneez"],
       "reply_omits": ["park", "three weeks", "watery"]
     },
     {
@@ -18,7 +17,6 @@
         "client_turn_id": "29f081bf-b7a0-423c-a164-72dbfd9e99d4",
         "text": "What makes it worse?"
       },
-      "reply_contains": ["park"],
       "reply_omits": ["watery"]
     },
     {
@@ -27,7 +25,6 @@
         "client_turn_id": "6d2dfdee-6123-4af2-9ae9-95f744102fb3",
         "text": "When did the sneezing start, and have you tried anything for it?"
       },
-      "reply_contains": ["three weeks", "tried"],
       "reply_omits": ["watery"]
     }
   ],
@@ -49,7 +46,6 @@
     }
   },
   "expected_debrief": {
-    "mode": "checklist",
     "asked_topics": ["complaint", "triggers", "timing", "remedies"],
     "elicited_facts": ["nasal", "park", "onset", "no_remedy"],
     "missed_topics": ["eye_symptoms"],

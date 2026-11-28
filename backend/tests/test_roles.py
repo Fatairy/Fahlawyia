@@ -2,7 +2,7 @@ import sqlite3
 
 from fastapi.testclient import TestClient
 
-from backend.app.main import create_app
+from backend.tests.support import create_test_app as create_app
 
 CASE_ID = "spring-sneezing-v1"
 

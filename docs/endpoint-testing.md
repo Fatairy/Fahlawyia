@@ -1,22 +1,21 @@
 # VIP current API and endpoint examples
 
-Use [endpoint-test-data.json](../examples/endpoint-test-data.json) for a complete fictional consultation. It includes a broad opener, a trigger paraphrase, a combined timing and remedies question, and request bodies for error cases. Run the deterministic version with `VIP_PATIENT_MODEL` and `VIP_FEEDBACK_MODEL` unset. The [VIP API contract](contracts/vip-v1.md) defines the shared response fixtures and the voice interface for issues #4 and #5.
+Use [endpoint-test-data.json](../examples/endpoint-test-data.json) for a complete fictional consultation. It includes a broad opener, a trigger paraphrase, a combined timing and remedies question, and request bodies for error cases. Set `OPENAI_API_KEY` in the backend environment. [VIP API contract](contracts/vip-v1.md)
 
 ## Current behavior
 
-- The patient stage runs after a typed question matches the server’s disclosure rules. With a model configured, it can select among the approved lines for the matched facts. The API records the chosen lines as the patient reply and falls back to the canonical lines on provider failure or invalid choices.
+- OpenAI generates the first greeting and each typed or spoken reply within the case's disclosure rules. A failed provider or grounding check returns `503` if a verified reply is unavailable. The transcript remains unchanged.
 - Finish freezes the transcript and saves checklist coverage. The separately configured feedback model then receives the transcript and recorded coverage. The backend checks the cited student turn and exact quote before saving the model’s communication observations. A provider failure leaves the saved checklist available.
-- The debrief API returns `debrief_status: "ready"` for accepted model feedback and `"checklist"` for deterministic feedback. During consultation, the public response contains a null debrief and an empty source list. An elicited fact can include its actual patient wording in `display_text` after Finish.
-- The current frontend renders both feedback modes under its existing checklist label and still contains case-specific labels. Use the API status to distinguish modes in tests. This guide covers the current text API. Voice input and playback remain backlog work.
+- The debrief API returns `feedback_status: "ready"` for accepted model feedback and `"checklist"` for deterministic feedback. The active session has null feedback. After Finish, a disclosed fact can include the generated patient wording in `patient_statement` and its citation in `patient_reply_turn_ids`.
 
 ## Run the complete example
 
 From the repository root, start the API in one terminal. The temporary database keeps practice data out of your usual sessions.
 
 ```sh
-uv sync --locked
-VIP_DB_PATH="$(mktemp -d)/vip.sqlite3" \
-  uv run --locked uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+uv sync --locked --extra voice
+VIP_DB_PATH="$(mktemp -d)/vip.sqlite3" VIP_PATIENT_MODEL=gpt-4.1-mini \
+  uv run --locked --extra voice uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
 In a second terminal at the repository root, run the fixture through the API.
@@ -25,7 +24,7 @@ In a second terminal at the repository root, run the fixture through the API.
 uv run --locked python scripts/smoke_endpoints.py
 ```
 
-The script checks public case fields, recorded answers, selective disclosure, idempotent retries, stable debrief evidence, and errors. To exercise the same flow through the running web app, pass `--base-url http://localhost:3000/api`.
+The script checks public case fields, recorded answers, selective disclosure, idempotent retries, stable debrief evidence, and errors. To exercise the same flow through the running web app, pass `--base-url http://localhost:3000/api`. For tests without a key, run `uv run --locked pytest`.
 
 ## Try the requests individually with curl
 
@@ -61,7 +60,7 @@ curl -fsS -X POST "$VIP_SESSION_URL/finish" |
   jq '{status, debrief_status, asked: .debrief.asked, elicited: .debrief.elicited, missed: .debrief.missed}'
 ```
 
-In the key-free run, Finish returns `status: "finished"` and `debrief_status: "checklist"`. `eye_symptoms` appears under `debrief.missed`. The `park` item cites the patient turn that answered the trigger question. GET returns the same saved transcript and feedback.
+Finish returns `status: "finished"` and `debrief_status: "checklist"` when the optional feedback model is unset. `eye_symptoms` appears under `debrief.missed`. The `park` item cites the patient turn that answered the trigger question. GET returns the same saved transcript and feedback.
 
 ```sh
 jq -c '.negative_examples.late_turn' "$VIP_FIXTURE" |
@@ -82,7 +81,7 @@ The first request returns HTTP 409 because the consultation has finished. The se
 | GET `/sessions/{id}` | `200` with saved turns and any completed debrief |
 | POST `/sessions/{id}/finish` | `200` with the frozen session and its debrief |
 
-## Try the AI-backed path
+## Enable model-assisted feedback
 
 Supply `OPENAI_API_KEY` in the backend environment. Run the following from the repository root. These model IDs are examples to verify with your key.
 
@@ -92,4 +91,4 @@ VIP_PATIENT_MODEL=gpt-4.1-mini VIP_FEEDBACK_MODEL=gpt-5-mini \
   uv run --locked --extra voice uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Start a fresh session and run the curl sequence again. Check the patient reply and then the debrief status after Finish. Use either model variable on its own to test the two stages independently. The full smoke script expects the deterministic checklist, so use it with both model variables unset. [Model setup](../README.md#enable-the-two-model-stages)
+Start a fresh session and run the curl sequence again. Check for `feedback_status: "ready"` after Finish. If the coaching response fails validation, the session keeps its checklist feedback. [Model setup](../README.md#enable-the-two-model-stages)

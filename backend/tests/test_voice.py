@@ -15,12 +15,14 @@ class FakeVoice:
 
     enabled = True
 
-    def __init__(self, heard="What sets it off?", reply=None, tts_fails=False):
+    def __init__(self, heard="What sets it off?", reply=None, approved=True, tts_fails=False):
         self.heard = heard
-        self.reply = reply if reply is not None else {"park": 1}
+        self.reply = reply
+        self.approved = approved
         self.tts_fails = tts_fails
         self.calls = {"stt": 0, "llm": 0, "tts": 0}
-        self.last_messages = []
+        self.draft_payload = {}
+        self.grounding_payload = {}
 
     def transcribe(self, audio, content_type, hint, language="en"):
         self.language = language
@@ -29,9 +31,20 @@ class FakeVoice:
 
     def chat_json(self, system, messages):
         self.calls["llm"] += 1
+        payload = json.loads(messages[-1]["content"])
+        if "draft_reply" in payload:
+            self.grounding_payload = payload
+            return {"approved": payload["turn_kind"] == "opening" or self.approved}
         self.system = system
-        self.last_messages = messages
-        return self.reply
+        self.draft_payload = payload
+        authorized = payload["authorized_facts"]
+        if payload["turn_kind"] == "opening":
+            return {"reply": "Thanks for seeing me today."}
+        text = self.reply
+        if text is None:
+            text = ("Well, it flares up when I ride my bike through the park."
+                    if "park" in authorized else " ".join(authorized.values()))
+        return {"reply": text}
 
     def stream_speech(self, text, instructions, voice=None):
         self.spoken = (instructions, voice)
@@ -71,7 +84,8 @@ def test_spoken_turn_is_transcribed_answered_by_the_model_and_logged_as_evidence
         assert response.status_code == 200, response.text
         pair = response.json()
         assert pair["student_turn"]["text"] == "What sets it off?"
-        assert pair["patient_turn"]["text"] == "It's much worse when I cycle through the park."
+        assert pair["patient_turn"]["text"] == "Well, it flares up when I ride my bike through the park."
+        assert voice.grounding_payload["draft_reply"] == pair["patient_turn"]["text"]
 
         # A retry returns the same saved exchange and costs nothing.
         assert "stt;dur=" in response.headers["server-timing"]
@@ -80,7 +94,7 @@ def test_spoken_turn_is_transcribed_answered_by_the_model_and_logged_as_evidence
         assert client.post(f"{path}/turns/text", json={
             "client_turn_id": audio_id("a1"), "text": "What sets it off?",
         }).status_code == 409
-        assert voice.calls == {"stt": 1, "llm": 1, "tts": 0}
+        assert voice.calls == {"stt": 1, "llm": 4, "tts": 0}
 
         done = client.post(f"{path}/finish")
         assert done.status_code == 200
@@ -96,20 +110,18 @@ def test_spoken_turn_is_transcribed_answered_by_the_model_and_logged_as_evidence
     with TestClient(create_app(database, voice=voice)) as restarted:
         assert post_audio(restarted, path, "a1").json() == pair
         assert post_audio(restarted, path, "a2").status_code == 409
-        assert voice.calls == {"stt": 1, "llm": 1, "tts": 0}
+        assert voice.calls == {"stt": 1, "llm": 4, "tts": 0}
 
 
 def test_model_cannot_render_unapproved_text_or_hidden_facts(tmp_path):
-    voice = FakeVoice(heard="What brings you in?", reply={"reply": "I cycle through the park.", "park": 0})
+    voice = FakeVoice(heard="What brings you in?", reply="I cycle through the park.", approved=False)
     with TestClient(create_app(tmp_path / "vip.sqlite3", voice=voice)) as client:
         _, path = start(client)
-        pair = post_audio(client, path, "a1").json()
-        assert "sneezing" in pair["patient_turn"]["text"]
-        assert "park" not in pair["patient_turn"]["text"]
-        assert "park" not in voice.system
-        assert set(json.loads(voice.last_messages[-1]["content"])["authorized_lines"]) == {"nasal"}
-        feedback = client.post(f"{path}/finish").json()["consultation_feedback"]
-        assert [row["patient_fact_id"] for row in feedback["patient_facts_revealed"]] == ["nasal"]
+        response = post_audio(client, path, "a1")
+        assert response.status_code == 503
+        assert set(voice.draft_payload["authorized_facts"]) == {"nasal"}
+        assert set(voice.grounding_payload["authorized_facts"]) == {"nasal"}
+        assert len(client.get(path).json()["turns"]) == 1
 
 
 def test_concurrent_audio_retries_share_one_exchange(tmp_path):
@@ -120,7 +132,7 @@ def test_concurrent_audio_retries_share_one_exchange(tmp_path):
             attempts = list(callers.map(lambda _: post_audio(client, path, "first"), range(2)))
         assert all(result.status_code == 200 for result in attempts)
         assert attempts[0].json() == attempts[1].json()
-        assert voice.calls["stt"] == voice.calls["llm"] == 1
+        assert voice.calls["stt"] == 1 and voice.calls["llm"] == 4
         assert len(client.get(path).json()["turns"]) == 3
 
 
@@ -129,22 +141,25 @@ def test_model_context_is_the_conversation_so_far(tmp_path):
     with TestClient(create_app(tmp_path / "vip.sqlite3", voice=voice)) as client:
         _, path = start(client)
         client.post(f"{path}/turns/text", json={"client_turn_id": "t1", "text": "What makes it worse?"})
-        roles = [m["role"] for m in voice.last_messages]
-        assert roles == ["assistant", "user"]  # Maya's opening line, then the new question
-        assert json.loads(voice.last_messages[-1]["content"])["student_question"] == "What makes it worse?"
+        assert [turn["role"] for turn in voice.draft_payload["recent_dialogue"]] == ["patient"]
+        assert voice.draft_payload["student_question"] == "What makes it worse?"
+        assert "recent_dialogue" not in voice.grounding_payload
 
 
-def test_text_falls_back_to_authored_patient_when_model_fails(tmp_path):
+def test_text_turn_reports_unavailable_when_model_fails(tmp_path):
     class Down(FakeVoice):
         def chat_json(self, system, messages):
+            if json.loads(messages[-1]["content"])["turn_kind"] == "opening":
+                return super().chat_json(system, messages)
             raise VoiceUnavailable("outage")
 
     with TestClient(create_app(tmp_path / "vip.sqlite3", voice=Down())) as client:
         _, path = start(client)
-        pair = client.post(
+        response = client.post(
             f"{path}/turns/text", json={"client_turn_id": "t1", "text": "What sets it off?"}
-        ).json()
-        assert "park" in pair["patient_turn"]["text"].lower()
+        )
+        assert response.status_code == 503
+        assert len(client.get(path).json()["turns"]) == 1
 
 
 def test_audio_input_is_validated_before_any_provider_call(tmp_path):
@@ -186,35 +201,27 @@ def test_speech_reports_unavailable_so_the_browser_can_use_its_own_voice(tmp_pat
         assert client.get(f"{path}/turns/{session['turns'][0]['turn_id']}/speech").status_code == 503
 
 
-def test_without_a_key_voice_is_off_but_text_still_works(tmp_path, monkeypatch):
+def test_without_a_key_consultations_are_unavailable(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with TestClient(create_app(tmp_path / "vip.sqlite3")) as client:
         assert client.get("/voice/status").json()["enabled"] is False
-        session, path = start(client)
-        assert post_audio(client, path, "a1").status_code == 503
-        assert client.get(f"{path}/turns/{session['turns'][0]['turn_id']}/speech").status_code == 503
-        pair = client.post(
-            f"{path}/turns/text", json={"client_turn_id": "t1", "text": "What brings you in?"}
-        )
-        assert pair.status_code == 200
+        assert client.get("/cases").status_code == 200
+        response = client.post("/sessions", json={"case_id": CASE_ID})
+        assert response.status_code == 503
+        assert "OpenAI" in response.json()["detail"]
 
 
 def test_ground_truth_case_loads_and_drives_the_patient_prompt(tmp_path):
-    class Spy(FakeVoice):
-        def chat_json(self, system, messages):
-            super().chat_json(system, messages)
-            return {"smoking": 1}
-
-    voice = Spy()
+    voice = FakeVoice()
     with TestClient(create_app(tmp_path / "vip.sqlite3", voice=voice)) as client:
         ids = [c["case_id"] for c in client.get("/cases").json()["cases"]]
         assert {"spring-sneezing-v1", "tight-chest-v1"} <= set(ids)
         session = client.post("/sessions", json={"case_id": "tight-chest-v1"}).json()
-        assert "Karl Hartmann" in session["turns"][0]["text"] or "wife" in session["turns"][0]["text"]
+        assert session["turns"][0]["text"] == "Thanks for seeing me today."
         path = f"/sessions/{session['session_id']}"
         client.post(f"{path}/turns/text", json={"client_turn_id": "t1", "text": "Do you smoke?"})
-        allowed = json.loads(voice.last_messages[-1]["content"])["authorized_lines"]
-        assert "thirty-five years" in allowed["smoking"][0]
+        allowed = voice.draft_payload["authorized_facts"]
+        assert "thirty-five years" in allowed["smoking"]
         assert set(allowed) == {"smoking"}
         assert "Maya" not in voice.system
         debrief = client.post(f"{path}/finish").json()["debrief"]
@@ -223,22 +230,17 @@ def test_ground_truth_case_loads_and_drives_the_patient_prompt(tmp_path):
 
 
 def test_profile_drives_language_voice_and_personality(tmp_path):
-    class Spy(FakeVoice):
-        def chat_json(self, system, messages):
-            super().chat_json(system, messages)
-            return {"onset": 1}
-
-    voice = Spy(heard="Seit wann haben Sie die Schmerzen?")
+    voice = FakeVoice(heard="Seit wann haben Sie die Schmerzen?")
     with TestClient(create_app(tmp_path / "vip.sqlite3", voice=voice)) as client:
         session = client.post("/sessions", json={"case_id": "lena-bauchschmerzen-de-v1"}).json()
         assert session["language"] == "de"
         path = f"/sessions/{session['session_id']}"
         pair = post_audio(client, path, "a1").json()
         assert voice.language == "de"  # speech recognition is told to expect German
-        assert "Speak ONLY German" in voice.system
-        assert "shy and self-conscious" in voice.system  # personality archetype
+        assert "Speak ONLY German" in voice.draft_payload["persona"]
+        assert "shy and self-conscious" in voice.draft_payload["persona"]
         assert "Prüfungsphase" in pair["patient_turn"]["text"]
-        assert "Ibuprofen" not in voice.last_messages[-1]["content"]
+        assert "Ibuprofen" not in json.dumps(voice.draft_payload)
         assert client.get(f"{path}/turns/{pair['patient_turn']['turn_id']}/speech").status_code == 200
         instructions, chosen = voice.spoken
         assert chosen == "nova"  # young woman

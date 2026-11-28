@@ -2,7 +2,6 @@ import logging
 import os
 from _thread import LockType
 from contextlib import asynccontextmanager
-from functools import partial
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
@@ -17,7 +16,10 @@ from starlette.concurrency import run_in_threadpool
 
 from .cases import build_patient_case, build_published_case, diagnosis_key
 from .debrief import coach_communication
-from .llm import FeedbackModel, PatientModel, ScenarioModel, load_feedback_model, load_patient_model, load_scenario_model
+from .llm import (
+    FeedbackModel, PatientModel, QuestionRouter, ScenarioModel,
+    load_feedback_model, load_patient_model, load_question_router, load_scenario_model,
+)
 from .models import (
     CaseFile,
     CaseGuide,
@@ -25,6 +27,7 @@ from .models import (
     DiagnosisSubmission,
     Disease,
     DiseaseSymptoms,
+    DoctorCaseSummary,
     GuideFinding,
     GuideQuestion,
     NewCase,
@@ -36,10 +39,10 @@ from .models import (
     Symptom,
     TurnPair,
 )
-from .patient import answer_turn
+from .patient import PatientUnavailable, answer_turn, open_conversation
 from .storage import SessionConflict, SessionStore, UnknownSession
 from .voice import OpenAIVoice, VoiceConfig, VoiceProvider, VoiceUnavailable
-from .voice.patient_llm import select_voice_variants
+from .voice.patient_llm import voice_patient_models
 from .voice.personas import build_voice_instructions, pick_voice
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -54,6 +57,7 @@ def create_app(
     db_path: Path | None = None,
     *,
     patient_model: PatientModel | None = None,
+    question_router: QuestionRouter | None = None,
     feedback_model: FeedbackModel | None = None,
     scenario_model: ScenarioModel | None = None,
     voice: VoiceProvider | None = None,
@@ -63,6 +67,9 @@ def create_app(
     store = SessionStore(db_path)
     if voice is None:
         voice = OpenAIVoice(VoiceConfig.from_env())
+    if patient_model is None and voice.enabled:
+        patient_model, default_router = voice_patient_models(voice)
+        question_router = question_router or default_router
     max_audio_bytes = getattr(getattr(voice, "config", None), "max_audio_bytes", VoiceConfig.max_audio_bytes)
     bundled_cases: dict[str, CaseFile] = {}
     for path in sorted((FIXTURES_DIR / "cases").glob("*.json")):
@@ -89,6 +96,12 @@ def create_app(
         if case is None:
             raise HTTPException(status_code=404, detail="Case not found.")
         return case
+
+    def with_case_identity(session: Session, case: CaseFile) -> Session:
+        session.language = case.profile.language
+        session.patient_name = case.name or case.profile.name or case.title
+        session.can_score_diagnosis = session.participant_role == "student" and case.disease is not None
+        return session
 
     def resolve_disease(name: str | None, disease_id: int | None) -> tuple[str | None, int | None]:
         if name is None and disease_id is None:
@@ -129,6 +142,10 @@ def create_app(
     @api.exception_handler(SessionConflict)
     async def session_conflict(_request: Request, error: SessionConflict) -> JSONResponse:
         return JSONResponse(status_code=409, content={"detail": str(error)})
+
+    @api.exception_handler(PatientUnavailable)
+    async def patient_unavailable(_request: Request, error: PatientUnavailable) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": str(error)})
 
     @api.get("/health")
     def health() -> dict[str, str]:
@@ -186,8 +203,9 @@ def create_app(
             )
 
     @api.get("/doctor/cases", response_model_exclude_none=True)
-    def authored_cases(request: Request) -> dict[Literal["cases"], list[CaseSummary]]:
-        return {"cases": store.published_cases(require_workspace(request))}
+    def authored_cases(request: Request, response: Response) -> dict[Literal["cases"], list[DoctorCaseSummary]]:
+        response.headers["Cache-Control"] = "no-store"
+        return {"cases": store.authored_cases(require_workspace(request))}
 
     @api.post(
         "/doctor/cases", response_model=CaseSummary, status_code=201, response_model_exclude_none=True,
@@ -212,15 +230,13 @@ def create_app(
     @api.post("/sessions", response_model=Session, status_code=status.HTTP_201_CREATED, response_model_by_alias=False)
     def start_session(body: NewSession) -> Session:
         case = get_case(body.case_id)
-        session = store.create(case, body.participant_role)
-        session.language = case.profile.language
-        return session
+        opening = open_conversation(case, patient_model)
+        return with_case_identity(store.create(case, body.participant_role, opening), case)
 
     @api.get("/sessions/{session_id}", response_model=Session, response_model_by_alias=False)
     def read_session(session_id: str) -> Session:
         session = store.get(session_id)
-        session.language = get_case(session.case_id).profile.language
-        return session
+        return with_case_identity(session, get_case(session.case_id))
 
     @api.get(
         "/sessions/{session_id}/case-guide",
@@ -247,10 +263,7 @@ def create_app(
         if isinstance(context, TurnPair):
             return context
         case = get_case(store.get(session_id).case_id)
-        model = patient_model
-        if model is None and voice.enabled:
-            model = partial(select_voice_variants, voice, case)
-        reply = answer_turn(case, body.text, context, model)
+        reply = answer_turn(case, body.text, context, patient_model, question_router)
         return store.append(session_id, body, reply, audio_sha256=audio_sha256)
 
     @api.post("/sessions/{session_id}/turns/text", response_model=TurnPair)
@@ -359,25 +372,28 @@ def create_app(
                 if session.participant_role != "student":
                     raise HTTPException(status_code=403, detail="Only student sessions receive a diagnosis score.")
                 if not case.disease:
-                    raise HTTPException(status_code=422, detail="This case has no diagnosis key for scoring.")
+                    raise HTTPException(status_code=422, detail="Finish this case without scoring to see your feedback.")
+                accepted = {diagnosis_key(label) for label in (case.disease, *case.diagnosis_aliases)}
                 score = ScoreEntry(
                     student_name=body.student_name,
                     patient_name=case.name or case.title,
                     guessed_disease=body.diagnosis,
                     actual_disease=case.disease,
-                    score=100 if diagnosis_key(body.diagnosis) == diagnosis_key(case.disease) else 0,
+                    score=100 if diagnosis_key(body.diagnosis) in accepted else 0,
                 )
             session, newly_finished = store.finish(session_id, case, score)
             if newly_finished and session.consultation_feedback is not None and feedback_model is not None:
                 communication = coach_communication(session.turns, session.consultation_feedback, feedback_model)
                 if communication is not None:
                     session = store.save_model_feedback(session_id, communication)
-            session.language = case.profile.language
-            return session
+            return with_case_identity(session, case)
 
     return api
 
 
 app = create_app(
-    patient_model=load_patient_model(), feedback_model=load_feedback_model(), scenario_model=load_scenario_model(),
+    patient_model=load_patient_model(),
+    question_router=load_question_router(),
+    feedback_model=load_feedback_model(),
+    scenario_model=load_scenario_model(),
 )

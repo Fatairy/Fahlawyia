@@ -1,5 +1,8 @@
 {
   "case_id": "walter-swollen-ankles-v1",
+  "disease": "Heart failure",
+  "disease_id": 43,
+  "diagnosis_aliases": ["Congestive heart failure", "CHF", "Herzinsuffizienz"],
   "title": "The long wait (angry older man)",
   "public_briefing": "Walter Brandt, 74, a retired toolmaker, has been kept waiting 90 minutes and is furious. He has come about his swollen ankles. Take a history, and deal with his mood.",
   "opening_line": "Ninety minutes. Ninety minutes I sat out there. I hope this is worth it.",

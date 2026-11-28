@@ -60,7 +60,9 @@ def build_patient_case(
     })
     profile = {
         "title": patient.name,
-        "public_briefing": f"{patient.name}, age {patient.age}, has arrived for a fictional consultation.",
+        "public_briefing": patient.public_briefing or (
+            f"{patient.name}, age {patient.age}, has arrived for a fictional consultation."
+        ),
         "name": patient.name,
         "age": patient.age,
         "gender": patient.gender,

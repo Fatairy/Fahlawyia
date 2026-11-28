@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from backend.app.main import create_app
+from backend.tests.support import create_test_app as create_app
 
 DRAFT = {
     "title": "An ankle that hurts after walks",
