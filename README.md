@@ -49,6 +49,8 @@ Set `OPENAI_API_KEY` in the backend environment before starting. Unset the key a
 
 ## Start a task
 
+Use the [frontend views and API handoff](docs/frontend-views.md) to map exposed endpoints to screens, forms, and controls.
+
 Use the [ten-hour implementation plan](docs/VIP-10-hour-build-plan.md) for the remaining product work, case authoring, and demo criteria. Use the [four-role workflow](docs/workflow/README.md) to hand work from Planner to Developer to Tester to Reviewer. Each role guide works as a checklist or a prompt. Continue from the recorded plan, commit and evidence when switching people or agents. [Ordered GitHub backlog](docs/backlog.md) · [Pull request template](.github/pull_request_template.md)
 
 With an authenticated GitHub CLI, load an issue by number or exact title from the repository root. The command prints its full body, assignees, and live dependency status. Pass that handoff and the role guide to the person or agent implementing the issue. Use the GitHub browser or a connected GitHub tool for the same handoff if the CLI is unavailable. [Issue workflow and templates](docs/workflow/README.md#start-from-a-github-issue)
