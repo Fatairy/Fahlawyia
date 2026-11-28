@@ -4,14 +4,59 @@ Use this workflow for one deliverable at a time. The team can run several delive
 
 Any teammate or agent can take a role. Use the role guide as a checklist for a person or copy its prompt into the agent your team chooses. The Markdown task, repository, and recorded evidence are the inputs for each handoff.
 
+## Start from a GitHub issue
+
+From the repository root, load the issue by its exact title or number. The command uses an authenticated GitHub CLI to read the issue, show its owner label and assignees, and check both GitHub’s dependency links and the prerequisites named in the issue body. [Install the GitHub CLI](https://cli.github.com/) · [Authenticate](https://cli.github.com/manual/gh_auth_login)
+
+```sh
+uv run --locked python scripts/issue_context.py "VIP 01 · Freeze the frontend and backend API contract"
+uv run --locked python scripts/issue_context.py 1
+uv run --locked python scripts/issue_context.py --next
+```
+
+Use `--repo Fatairy/Fahlawyia` when you need to identify the remote explicitly. With `--next`, the command chooses the lowest-numbered open issue with valid dependency metadata and a `File templates` section. Select a named issue when team priorities differ. If a predecessor is still open, inaccessible, or closed as not planned, the named lookup prints the handoff as blocked and exits with status 2. For duplicate titles, use the issue number.
+
+Give the issue handoff to a teammate or paste this starting prompt into any agent. Replace the bracketed text.
+
+```text
+Work on [exact GitHub issue title or #number] in [owner/repository]. Fetch the
+full issue body and verify its dependency status. Read the linked build-plan
+section and inspect the repository. Follow docs/workflow/README.md. As Planner,
+confirm the scope and checks. For a ready issue, act as Developer and complete
+the task on a feature branch within the file boundaries. Run the acceptance
+checks and record the commit and evidence for the Tester and Reviewer. If the
+issue is blocked, report the prerequisite and wait. Leave the merge decision
+with the repository maintainers.
+```
+
+If the CLI is unavailable, open the issue in GitHub or fetch its full body through a connected GitHub tool. Include its number and URL, assignees, and current dependency states when passing the text to the next role. To pick the earliest ready issue manually, inspect open issues by ascending issue number and apply the same dependency checks.
+
+## Write an issue handoff
+
+Use the [VIP task issue template](../../.github/ISSUE_TEMPLATE/vip-task.md). The planner records the user-visible outcome, relevant build-plan section, expected files, reproducible acceptance checks, and any prerequisite issues before implementation. Use these exact headings for machine-readable selection.
+
+```markdown
+## Dependencies
+
+- [ ] #123
+
+## File templates
+
+- `backend/app/voice.py` — add the audio adapter with a callable that accepts
+  bounded audio bytes and returns final transcript text.
+- `backend/tests/test_voice.py` — include an invalid-upload case and a provider-timeout case.
+```
+
+Use `None` on its own line for a section with no entries. GitHub issue numbers in `Dependencies` refer to this repository. Keep the body and GitHub’s **Blocked by** links in sync. The live issue state is authoritative even when the checkbox has already been ticked. File templates describe the expected path, responsibility, and starter structure. Treat them as proposed implementation boundaries and reconcile them with the actual checkout in the Planner step. [Backlog and start order](../backlog.md)
+
 ## How to run it
 
-1. **Planner** reads the feature request, current project, and [build plan](../VIP-10-hour-build-plan.md). They write a small task with a defined outcome, acceptance checks, dependencies, and a fallback if the delivery time slips. [Planner guide](planner.md)
-2. **Developer** implements the task on a feature branch and records the changed files, relevant decisions, and checks run. A pull request can carry the handoff. [Developer guide](developer.md)
+1. **Planner** reads the issue, current project, and [build plan](../VIP-10-hour-build-plan.md). They confirm or refine the outcome, acceptance checks, dependencies, file templates, and fallback. [Planner guide](planner.md)
+2. **Developer** implements the ready task on a feature branch and records the changed files, relevant decisions, and checks run. Include the source issue in the pull request. [Developer guide](developer.md)
 3. **Tester** runs the acceptance checks against the exact commit and records pass, fail, or blocked for each check. A failure goes back to the developer with reproduction steps. Retest the updated commit and any affected flow. [Tester guide](tester.md)
 4. **Reviewer** reads the diff, the plan, and the test evidence. Approve or request changes with an actionable issue and its impact. Return code issues to the developer, evidence gaps to the tester, and scope changes to the planner. When the commit changes, refresh any affected evidence before completing review. [Reviewer guide](reviewer.md)
 
-Use the [pull request template](../../.github/pull_request_template.md) as the shared record. If one person covers several roles, complete the handoffs in order and have a teammate review the final change when available.
+Use the [pull request template](../../.github/pull_request_template.md) as the shared record. If one person covers several roles, complete the handoffs in order and have a teammate review the final change when available. The repository maintainers make the merge decision after review.
 
 ## Resume with a different agent or teammate
 

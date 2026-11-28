@@ -1,6 +1,6 @@
 # Planner
 
-Read the request, the [ten-hour build plan](../VIP-10-hour-build-plan.md), and the current implementation. Write one task narrow enough to verify before its integration checkpoint. Identify the user-visible outcome and acceptance conditions before assigning work. If the task affects several owners, agree on the contract and file boundaries first.
+Read the full [issue handoff](README.md#start-from-a-github-issue), the [ten-hour build plan](../VIP-10-hour-build-plan.md), and the current implementation. Confirm the dependency status and file templates. Write one task narrow enough to verify before its integration checkpoint. Identify the user-visible outcome and acceptance conditions before assigning work. If the task affects several owners, agree on the contract and file boundaries first.
 
 Copy this prompt and replace the bracketed text.
 

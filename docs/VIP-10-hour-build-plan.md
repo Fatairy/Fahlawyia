@@ -22,6 +22,8 @@
 
 ## 2. Owners and integration schedule
 
+Start with the contract, clinical review, and voice spike stories. The GitHub backlog records owners and prerequisites for the remaining milestones. [Backlog and start order](backlog.md)
+
 Use owners A–D from minute zero. Each owns their implementation, tests, and merge. Agree on the example requests and responses in section 5 in the first 15 minutes. Frontend can start against a mock response while the real backend comes up.
 
 | Owner | By minute 60 | Depends on | Definition of done |
@@ -244,7 +246,7 @@ Public routes below include the Next.js proxy prefix. Public `Turn` fields are `
 | GET /api/sessions/{id}/turns/{turn_id}/speech | Existing patient turn ID | MP3 bytes, `Cache-Control: no-store` |
 | POST /api/sessions/{id}/finish | Empty | Finished Session with stored debrief or checklist |
 
-Use `404` for unknown IDs, `409` for appending to a finished session or reusing a request ID for different input, `413/415` for oversized/unsupported recordings, `422` for empty input, and `503` for unavailable STT/TTS. Return `{code,message,retryable}` in the error body. Enable Finish after the first completed student exchange.
+Use `404` for unknown IDs, `409` for appending to a finished session or reusing a request ID for different input, `413/415` for oversized/unsupported recordings, `422` for empty input, and `503` for unavailable STT/TTS. Preserve the starter’s FastAPI `{"detail":"Readable reason"}` envelope. A request validation error may use a `detail` array. Freeze the examples with both consumers in the contract story. Enable Finish after the first completed student exchange.
 
 ### Persistence and retries
 

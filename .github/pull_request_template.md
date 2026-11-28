@@ -1,7 +1,7 @@
 ## Planner
 
-- Task and build-plan section
-- Learner outcome, dependencies, and acceptance checks
+- Source issue and build-plan section
+- Learner outcome, dependencies, file templates, and acceptance checks
 
 ## Developer
 

@@ -1,6 +1,6 @@
 # Developer
 
-Start from the planner’s task and acceptance checks. Implement the smallest complete change through the project’s normal entry points. Keep disclosure decisions on the server and use the existing local fixture and API conventions for project changes. Raise a contract or scope change with the planner so the tester receives the updated checks.
+Start from the ready GitHub issue, its file templates, and the planner’s acceptance checks. Confirm the issue ID in your handoff. Implement the smallest complete change through the project’s normal entry points. Keep disclosure decisions on the server and use the existing local fixture and API conventions for project changes. Raise a contract or scope change with the planner so the tester receives the updated checks.
 
 Copy this prompt and replace the bracketed text.
 

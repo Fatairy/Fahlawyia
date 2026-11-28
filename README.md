@@ -26,7 +26,15 @@ To try the golden consultation, ask “What brings you in?”, then “What sets
 
 ## Start a task
 
-Use the [ten-hour implementation plan](docs/VIP-10-hour-build-plan.md) for the remaining product work, case authoring, and demo criteria. Use the [four-role workflow](docs/workflow/README.md) to hand work from Planner to Developer to Tester to Reviewer. Each role guide works as a checklist or a prompt. Continue from the recorded plan, commit and evidence when switching people or agents. [Pull request template](.github/pull_request_template.md)
+Use the [ten-hour implementation plan](docs/VIP-10-hour-build-plan.md) for the remaining product work, case authoring, and demo criteria. Use the [four-role workflow](docs/workflow/README.md) to hand work from Planner to Developer to Tester to Reviewer. Each role guide works as a checklist or a prompt. Continue from the recorded plan, commit and evidence when switching people or agents. [Ordered GitHub backlog](docs/backlog.md) · [Pull request template](.github/pull_request_template.md)
+
+With an authenticated GitHub CLI, load an issue by number or exact title from the repository root. The command prints its full body, assignees, and live dependency status. Pass that handoff and the role guide to the person or agent implementing the issue. Use the GitHub browser or a connected GitHub tool for the same handoff if the CLI is unavailable. [Issue workflow and templates](docs/workflow/README.md#start-from-a-github-issue)
+
+```sh
+uv run --locked python scripts/issue_context.py "Exact issue title"
+uv run --locked python scripts/issue_context.py 123
+uv run --locked python scripts/issue_context.py --next
+```
 
 | Area | Starter responsibility |
 |---|---|
@@ -34,6 +42,7 @@ Use the [ten-hour implementation plan](docs/VIP-10-hour-build-plan.md) for the r
 | `backend/app/` | FastAPI contracts, question matching, saved turns, and checklist feedback. |
 | `backend/fixtures/` | Original case, disclosure gates, and source notes. Use fictional data. |
 | `backend/tests/` | API smoke coverage using temporary SQLite databases. |
+| `scripts/issue_context.py` | Read-only GitHub issue lookup and dependency handoff. |
 | `.github/workflows/checks.yml` | Backend tests and frontend build checks on pushes and pull requests. |
 
 The plan covers speech input and playback, model-assisted feedback, clinical review, and headset rehearsal as subsequent work. The optional Python voice SDK can be installed with `uv sync --locked --extra voice` when implementing provider adapters.
