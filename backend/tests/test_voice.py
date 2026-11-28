@@ -162,6 +162,30 @@ def test_text_turn_reports_unavailable_when_model_fails(tmp_path):
         assert len(client.get(path).json()["turns"]) == 1
 
 
+def test_rejected_unsupported_reply_retries_as_a_generated_clarification(tmp_path):
+    class ClarifyingVoice(FakeVoice):
+        def chat_json(self, system, messages):
+            payload = json.loads(messages[-1]["content"])
+            if "topics" in payload:
+                return {"fact_ids": []}
+            if payload["turn_kind"] == "opening":
+                return super().chat_json(system, messages)
+            if "draft_reply" in payload:
+                return {"approved": payload["draft_reply"] == "Could you rephrase that for me?"}
+            assert not payload["authorized_facts"] and not payload["recent_dialogue"]
+            if payload["student_question"] is not None:
+                return {"reply": "I had some toast."}
+            return {"reply": "Could you rephrase that for me?"}
+
+    with TestClient(create_app(tmp_path / "vip.sqlite3", voice=ClarifyingVoice())) as client:
+        _, path = start(client)
+        pair = client.post(path + "/turns/text", json={
+            "client_turn_id": "off-topic", "text": "What did you have for breakfast?",
+        })
+        assert pair.status_code == 200
+        assert pair.json()["patient_turn"]["text"] == "Could you rephrase that for me?"
+
+
 def test_audio_input_is_validated_before_any_provider_call(tmp_path):
     voice = FakeVoice(heard="  ")
     with TestClient(create_app(tmp_path / "vip.sqlite3", voice=voice)) as client:

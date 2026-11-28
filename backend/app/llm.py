@@ -50,6 +50,10 @@ social acknowledgement, request for clarification, or expression of uncertainty.
 For a question about symptoms, history, or activities, respond with a clarification
 or uncertainty without answering the question itself. Include no personal details."""
 
+NO_FACTS_RETRY = """Generate a short, neutral request for clarification. The
+learner's exact wording is omitted. Ask them to explain or rephrase without
+guessing what they asked or discussing anything about the patient."""
+
 MATCHED_INSTRUCTIONS = """Answer using every supplied fact. Rephrase in everyday
 language. Keep wording for quantities, such as 'once or twice a week', exactly
 as supplied. Preserve each detail. Never confirm a premise the facts do not
@@ -145,9 +149,13 @@ def grounded_patient_model(
             writing, checking = NO_FACTS_INSTRUCTIONS, NO_FACTS_GROUNDING
         instructions = f"{PATIENT_INSTRUCTIONS}\n{writing}"
         grounding_instructions = f"{PATIENT_GROUNDING_INSTRUCTIONS}\n{checking}"
+        retry_instructions = instructions + "\nUse neutral wording and omit all embellishments."
+        retry_context = context
+        if question is not None and not authorized:
+            retry_instructions = f"{PATIENT_INSTRUCTIONS}\n{NO_FACTS_RETRY}"
+            retry_context = {**context, "student_question": None}
         for attempt in range(2):
-            guidance = "\nUse neutral wording and omit all embellishments." if attempt else ""
-            draft = generate(instructions + guidance, context)
+            draft = generate(retry_instructions, retry_context) if attempt else generate(instructions, context)
             if draft is None:
                 continue
             reply = draft.reply.strip()
