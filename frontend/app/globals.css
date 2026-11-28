@@ -109,6 +109,34 @@ h3 { font-size: 1rem; }
 .case-list { display: grid; gap: 0.75rem; }
 .case-card p { max-width: 42rem; margin-bottom: 1rem; }
 
+.role-picker { min-width: 0; border: 0; padding: 0; margin: 0 0 1.4rem; }
+.role-picker legend { font-size: 1.2rem; font-weight: 750; margin-bottom: 0.7rem; padding: 0; }
+.role-grid, .guide-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.role-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  cursor: pointer;
+}
+.role-option:hover { border-color: var(--accent); }
+.role-option:has(input:checked) { border-color: var(--accent); background: var(--tint); }
+.role-option input { accent-color: var(--accent); margin: 0.38rem 0 0; }
+.role-description { display: block; margin-top: 0.18rem; color: var(--muted); font-size: 0.93rem; }
+
+.consultation-layout { display: grid; gap: 0.75rem; }
+.case-guide summary { cursor: pointer; font-size: 1.1rem; font-weight: 750; }
+.case-guide[open] summary { margin-bottom: 1rem; }
+.case-guide [role="status"] { margin-bottom: 0; }
+.guide-grid { gap: 1.25rem; }
+.guide-findings { margin: 0; }
+.guide-findings > div + div { margin-top: 0.65rem; }
+.guide-findings dt { color: var(--muted); font-size: 0.85rem; font-weight: 650; }
+.guide-findings dd { margin: 0; }
+
 .transcript {
   display: grid;
   gap: 0.65rem;
@@ -167,5 +195,5 @@ textarea {
 
 @media (max-width: 37rem) {
   .brand-name { display: none; }
-  .debrief-grid { grid-template-columns: minmax(0, 1fr); }
+  .debrief-grid, .role-grid, .guide-grid { grid-template-columns: minmax(0, 1fr); }
 }

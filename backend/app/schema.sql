@@ -1,6 +1,7 @@
 CREATE TABLE IF NOT EXISTS sessions (
     session_id TEXT PRIMARY KEY,
     case_id TEXT NOT NULL,
+    participant_role TEXT NOT NULL DEFAULT 'student' CHECK (participant_role IN ('student', 'doctor')),
     created_at TEXT NOT NULL,
     finished_at TEXT
 );

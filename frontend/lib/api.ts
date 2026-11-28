@@ -13,11 +13,20 @@ export type Turn = {
   client_turn_id: string | null;
 };
 
+export type ParticipantRole = "doctor" | "student";
+
+export type CaseGuide = {
+  case_id: string;
+  title: string;
+  findings: { topic: string; text: string }[];
+  checklist: { topic: string; question: string }[];
+};
+
 type Observation = { observation: string; quote: string; turn_id: string };
 
 export type Debrief = {
   asked: { topic: string; student_turn_ids: string[] }[];
-  elicited: { fact: string; patient_turn_ids: string[] }[];
+  elicited: { fact: string; patient_turn_ids: string[]; display_text?: string | null }[];
   missed: { topic: string; question: string; teaching_ref: [string, string] | null }[];
   communication: { strength: Observation | null; improvement: Observation | null };
 };
@@ -25,9 +34,10 @@ export type Debrief = {
 export type Session = {
   session_id: string;
   case_id: string;
+  participant_role: ParticipantRole;
   status: "active" | "finished";
   turns: Turn[];
-  debrief_status: "not_started" | "checklist" | "ready";
+  debrief_status: "not_started" | "pending" | "checklist" | "ready";
   debrief: Debrief | null;
   sources?: {
     source_id: string;
@@ -63,8 +73,11 @@ function sessionPath(id: string): string {
 
 export const api = {
   cases: (signal: AbortSignal) => request<{ cases: ClinicalCase[] }>("/cases", { signal }),
-  start: (caseId: string) => post<Session>("/sessions", { case_id: caseId }),
+  start: (caseId: string, role: ParticipantRole) =>
+    post<Session>("/sessions", { case_id: caseId, participant_role: role }),
   session: (id: string, signal: AbortSignal) => request<Session>(sessionPath(id), { signal }),
+  caseGuide: (id: string, signal: AbortSignal) =>
+    request<CaseGuide>(sessionPath(id) + "/case-guide", { signal }),
   exchange: (id: string, clientTurnId: string, text: string) =>
     post<Exchange>(sessionPath(id) + "/turns/text", { client_turn_id: clientTurnId, text }),
   finish: (id: string) => post<Session>(sessionPath(id) + "/finish"),

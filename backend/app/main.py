@@ -5,13 +5,25 @@ from pathlib import Path
 from threading import Lock
 from weakref import WeakValueDictionary
 
-from fastapi import FastAPI, HTTPException, Request, status
+from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import TypeAdapter
 
 from .debrief import coach_communication
 from .llm import FeedbackModel, PatientModel, load_feedback_model, load_patient_model
-from .models import CaseFile, CaseList, CaseSummary, NewSession, NewTurn, Session, Source, TurnPair
+from .models import (
+    CaseFile,
+    CaseGuide,
+    CaseList,
+    CaseSummary,
+    GuideFinding,
+    GuideQuestion,
+    NewSession,
+    NewTurn,
+    Session,
+    Source,
+    TurnPair,
+)
 from .patient import answer_turn
 from .storage import SessionConflict, SessionStore, UnknownSession
 
@@ -91,11 +103,30 @@ def create_app(
     def start_session(body: NewSession) -> Session:
         if body.case_id != case.case_id:
             raise HTTPException(status_code=404, detail="Case not found.")
-        return store.create(case)
+        return store.create(case, body.participant_role)
 
     @api.get("/sessions/{session_id}", response_model=Session)
     def read_session(session_id: str) -> Session:
         return with_sources(store.get(session_id))
+
+    @api.get(
+        "/sessions/{session_id}/case-guide",
+        response_model=CaseGuide,
+        responses={403: {"description": "Doctor session required"}, 404: {"description": "Session or case not found"}},
+    )
+    def read_case_guide(session_id: str, response: Response) -> CaseGuide:
+        session = store.get(session_id)
+        if session.participant_role != "doctor":
+            raise HTTPException(status_code=403, detail="This case guide requires a doctor session.")
+        if session.case_id != case.case_id:
+            raise HTTPException(status_code=404, detail="Case not found.")
+        response.headers["Cache-Control"] = "no-store"
+        return CaseGuide(
+            case_id=case.case_id,
+            title=case.title,
+            findings=[GuideFinding(topic=fact.topic, text=fact.line) for fact in case.facts.values()],
+            checklist=[GuideQuestion(topic=item.topic, question=item.question) for item in case.checklist],
+        )
 
     @api.post("/sessions/{session_id}/turns/text", response_model=TurnPair)
     def add_turn(session_id: str, body: NewTurn) -> TurnPair:

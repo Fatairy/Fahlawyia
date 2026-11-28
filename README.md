@@ -2,6 +2,8 @@
 
 VIP is a history-taking practice tool for medical students. The starter runs an English, typed consultation with Maya, a fictional patient. It saves the transcript in SQLite and produces an evidence-linked debrief when the learner finishes.
 
+Choose **Student** to interview Maya and review your feedback, or **Doctor** to open a read-only guide with the fictional case findings and checklist. Both roles use the same simulated patient. The chosen demo role is saved with the session.
+
 ## Run locally
 
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Node.js 22. From the repository root, start the API in one terminal.

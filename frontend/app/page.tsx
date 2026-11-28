@@ -2,7 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, readableError, type ClinicalCase } from "../lib/api";
+import { api, readableError, type ClinicalCase, type ParticipantRole } from "../lib/api";
+
+const roles = [
+  { value: "student", label: "Student", description: "Interview the patient and review your feedback afterward." },
+  { value: "doctor", label: "Doctor", description: "Review the case findings and checklist alongside the consultation." },
+] as const;
 
 export default function CasePage() {
   const router = useRouter();
@@ -10,6 +15,7 @@ export default function CasePage() {
   const [loadingError, setLoadingError] = useState("");
   const [actionError, setActionError] = useState("");
   const [starting, setStarting] = useState<string | null>(null);
+  const [role, setRole] = useState<ParticipantRole | null>(null);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
@@ -23,10 +29,11 @@ export default function CasePage() {
   }, [reload]);
 
   async function start(caseId: string) {
+    if (!role || starting !== null) return;
     setStarting(caseId);
     setActionError("");
     try {
-      const session = await api.start(caseId);
+      const session = await api.start(caseId, role);
       router.push("/consultation/" + session.session_id);
     } catch (error) {
       setActionError(readableError(error));
@@ -38,8 +45,28 @@ export default function CasePage() {
     <>
       <section className="page-intro">
         <h1>Practise taking a patient history</h1>
-        <p>Read the briefing, interview a fictional patient, then review what you asked and what you missed.</p>
+        <p>Choose a role to start a consultation with a fictional patient.</p>
       </section>
+      <fieldset className="role-picker" disabled={starting !== null}>
+        <legend>Choose your role</legend>
+        <div className="role-grid">
+          {roles.map(({ value, label, description }) => (
+            <label className="role-option" key={value}>
+              <input
+                type="radio"
+                name="participant-role"
+                checked={role === value}
+                onChange={() => setRole(value)}
+                value={value}
+              />
+              <span>
+                <strong>{label}</strong>
+                <span className="role-description">{description}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <section className="case-list" aria-label="Available cases">
         {!cases && !loadingError && <p role="status">Loading cases…</p>}
         {loadingError && (
@@ -53,7 +80,7 @@ export default function CasePage() {
           <article className="panel case-card" key={item.case_id}>
             <h2>{item.title}</h2>
             <p>{item.public_briefing}</p>
-            <button onClick={() => start(item.case_id)} disabled={starting !== null}>
+            <button onClick={() => start(item.case_id)} disabled={!role || starting !== null}>
               {starting === item.case_id ? "Starting…" : "Start consultation"}
             </button>
           </article>

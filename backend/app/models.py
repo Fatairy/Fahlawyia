@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, StringConstraints
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 RequestID = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 TeachingReference = tuple[str, str]
+ParticipantRole = Literal["student", "doctor"]
 
 
 class CaseSummary(BaseModel):
@@ -38,6 +39,23 @@ class CaseFile(CaseSummary):
     checklist: list[ChecklistItem]
 
 
+class GuideFinding(BaseModel):
+    topic: str
+    text: str
+
+
+class GuideQuestion(BaseModel):
+    topic: str
+    question: str
+
+
+class CaseGuide(BaseModel):
+    case_id: str
+    title: str
+    findings: list[GuideFinding]
+    checklist: list[GuideQuestion]
+
+
 class SourceNote(BaseModel):
     id: str
     text: str
@@ -53,6 +71,7 @@ class Source(BaseModel):
 
 class NewSession(BaseModel):
     case_id: str
+    participant_role: ParticipantRole = "student"
 
 
 class NewTurn(BaseModel):
@@ -111,6 +130,7 @@ class Debrief(BaseModel):
 class Session(BaseModel):
     session_id: str
     case_id: str
+    participant_role: ParticipantRole
     status: Literal["active", "finished"]
     created_at: str
     finished_at: str | None = None

@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .debrief import build_debrief
-from .models import CaseFile, Communication, Debrief, NewTurn, RecordedTurn, Session, Turn, TurnPair
+from .models import CaseFile, Communication, Debrief, NewTurn, ParticipantRole, RecordedTurn, Session, Turn, TurnPair
 from .patient import PatientReply
 
 
@@ -37,7 +37,17 @@ class SessionStore:
         with closing(sqlite3.connect(self.path)) as connection, connection:
             connection.executescript(schema)
 
-    def create(self, case: CaseFile) -> Session:
+        with self.connect(write=True) as connection:
+            columns = {column["name"] for column in connection.execute("PRAGMA table_info(sessions)")}
+            if "participant_role" not in columns:
+                connection.execute(
+                    """
+                    ALTER TABLE sessions ADD COLUMN participant_role TEXT NOT NULL DEFAULT 'student'
+                    CHECK (participant_role IN ('student', 'doctor'))
+                    """
+                )
+
+    def create(self, case: CaseFile, participant_role: ParticipantRole) -> Session:
         session_id = str(uuid4())
         opening = RecordedTurn(
             turn_id=str(uuid4()),
@@ -48,8 +58,11 @@ class SessionStore:
         )
         with self.connect(write=True) as connection:
             connection.execute(
-                "INSERT INTO sessions (session_id, case_id, created_at) VALUES (?, ?, ?)",
-                (session_id, case.case_id, opening.created_at),
+                """
+                INSERT INTO sessions (session_id, case_id, participant_role, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (session_id, case.case_id, participant_role, opening.created_at),
             )
             self._insert_turn(connection, session_id, opening)
             return self._read(connection, session_id)
@@ -212,6 +225,7 @@ class SessionStore:
         return Session(
             session_id=row["session_id"],
             case_id=row["case_id"],
+            participant_role=row["participant_role"],
             status="finished" if row["finished_at"] else "active",
             created_at=row["created_at"],
             finished_at=row["finished_at"],
