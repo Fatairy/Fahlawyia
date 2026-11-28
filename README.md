@@ -34,18 +34,18 @@ uv run --locked python scripts/smoke_endpoints.py
 
 ## Enable the two model stages
 
-The patient model generates the opening greeting and every new consultation reply. The server matches learner questions to authorized case facts and gives the model only those facts, the patient persona, and recent dialogue. A separate model call checks the draft. If a verified reply is unavailable, the API returns a retryable `503` and saves no exchange. GPT-6.2 Sol generates communication feedback after Finish using the saved transcript and recorded coverage. The server verifies each feedback quote against its cited student turn.
+GPT-5.4 mini generates the opening greeting and consultation replies. The server matches learner questions to authorized case facts and supplies only those facts, the patient persona, and relevant dialogue. Repeated questions can produce fresh wording while preserving the facts. A separate model call checks the draft. If a verified reply is unavailable, the API returns a retryable `503` and saves no exchange. GPT-6.2 Sol generates evidence-linked communication feedback after Finish. [GPT-5.4 mini](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
 
 Set model overrides in the backend environment if needed. The values below are examples to verify with your key.
 
 ```sh
 uv sync --locked --extra voice
-export VIP_PATIENT_MODEL=gpt-4.1-mini
+export VIP_PATIENT_MODEL=gpt-5.4-mini
 export VIP_FEEDBACK_MODEL=gpt-6.2-sol
 uv run --locked --extra voice uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Set `OPENAI_API_KEY` before starting. If `VIP_PATIENT_MODEL` is unset, patient generation uses the OpenAI model list configured by `VIP_LLM_MODEL`. To run with checklist feedback only, set `VIP_FEEDBACK_MODEL=`. The FastAPI log records model and token usage for Responses API requests. Use fictional practice data. [OpenAI Docs for Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+Set `OPENAI_API_KEY` before starting. Set `VIP_PATIENT_MODEL` to select a different model. If it is unset and you supply a `VIP_LLM_MODEL` list, the patient uses that ordered list. To run with checklist feedback only, set `VIP_FEEDBACK_MODEL=`. The FastAPI log records model and token usage for Responses API requests. Use fictional practice data. [OpenAI Docs for Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
 
 ## Live voice and personas
 

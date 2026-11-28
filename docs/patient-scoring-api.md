@@ -28,9 +28,18 @@ Start with `POST /api/sessions` and `{"case_id":"…","participant_role":"studen
 {"student_name":"Jordan","diagnosis":"Hay fever"}
 ```
 
-HTTP `200` returns the `Session` with its transcript, `consultation_feedback`, `score` (0 or 100), and `diagnosis_matched` (boolean). Existing clients can also read `debrief`. The normalized disease name or an explicit case alias earns 100. Every other guess earns 0. The answer key stays on the doctor scoreboard.
+HTTP `200` returns the `Session` with its transcript, `consultation_feedback`, a total `score` from 0 to 100, an independent `diagnosis_matched` boolean, and `score_breakdown`. Existing clients can also read `debrief`. The answer key stays on the doctor scoreboard.
 
-Use the session's `can_score_diagnosis` flag to choose the Finish action. Send both fields when scoring. An identical replay returns the recorded result and a different submission returns `409`. If the flag is false, send an empty body to finish with a checklist or model-assisted debrief and null scoring fields. A scored request on a case without an answer key returns `422`.
+| Component | Points | How credit is earned |
+|---|---:|---|
+| `diagnosis` | 40 | Match the expected diagnosis, a reviewed alias, or one minor typo in a word of at least five letters. |
+| `history_coverage` | 35 | Cover the case’s distinct checklist topics. |
+| `facts_elicited` | 15 | Elicit distinct case findings. Repeating a question does not add credit. |
+| `question_technique` | 10 | Open with a broad question about the main concern and use a focused follow-up to uncover a new finding. Each criterion earns five points. |
+
+Each component includes `points`, `max_points`, and `evidence_turn_ids`. Use the IDs to link to the saved transcript. Separate `techniques` identify the individual technique criteria and their evidence. `diagnosis_match_method` is `exact`, `alias`, `typo`, or `none`. For example, `Hay fevre` can receive diagnosis credit. A different or ambiguous diagnosis can still receive history-taking credit. The stored grade is based on the observed transcript, so it stays the same when optional AI coaching is unavailable.
+
+Use the session's `can_score_diagnosis` flag to choose the Finish action. Send both fields when scoring. An identical replay returns the recorded result and a different submission returns `409`. If the flag is false, send an empty body to finish with a checklist or model-assisted debrief and null scoring fields. A scored request on a case without an answer key returns `422`. Earlier sessions preserve their original scores and have a null `score_breakdown`.
 
 ## Doctor reads the scoreboard
 
@@ -45,7 +54,8 @@ HTTP `200` returns a JSON array of completed student sessions with saved diagnos
     "patient_name": "Alex Reed",
     "guessed_disease": "Hay fever",
     "actual_disease": "Hay fever",
-    "score": 100
+    "score": 47,
+    "diagnosis_matched": true
   }
 ]
 ```
@@ -71,7 +81,7 @@ VIP_SESSION=$(
 curl -fsS "$VIP_API/sessions/$VIP_SESSION/turns/text" -H 'Content-Type: application/json' \
   -d '{"client_turn_id":"opening-1","text":"What brings you in?"}'
 curl -fsS "$VIP_API/sessions/$VIP_SESSION/finish" -H 'Content-Type: application/json' \
-  -d '{"student_name":"Jordan","diagnosis":"Hay fever"}' |
-  jq '{score, diagnosis_matched, consultation_feedback}'
+  -d '{"student_name":"Jordan","diagnosis":"Hay fevre"}' |
+  jq '{score, diagnosis_matched, score_breakdown, consultation_feedback}'
 curl -fsS -b "$VIP_COOKIE" "$VIP_API/scores" | jq
 ```

@@ -1,12 +1,51 @@
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.cases import build_patient_case
-from backend.app.models import CaseFile, NewPatient, PatientScenario
+from backend.app.models import CaseFile, NewPatient, PatientProfile, PatientScenario
 from backend.app.patient import match_facts
-from backend.app.voice.personas import build_voice_instructions, describe_behaviour, pick_voice
+from backend.app.voice.personas import build_voice_instructions, describe_behaviour, pick_voice, voice_preset
 from backend.tests.support import create_test_app
+
+
+@pytest.mark.parametrize(
+    ("age", "gender", "preset", "provider_voice"),
+    [
+        (0, "male", "child_male", "echo"),
+        (12, "female", "child_female", "shimmer"),
+        (13, "male", "teen_male", "verse"),
+        (17, None, "teen_neutral", "alloy"),
+        (18, "female", "young_adult_female", "nova"),
+        (29, "male", "young_adult_male", "echo"),
+        (30, "male", "adult_male", "ash"),
+        (64, "female", "adult_female", "coral"),
+        (65, "male", "older_adult_male", "onyx"),
+        (130, None, "older_adult_neutral", "ballad"),
+    ],
+)
+def test_automatic_voice_respects_patient_age_and_gender(age, gender, preset, provider_voice):
+    profile = PatientProfile(age=age, gender=gender)
+    assert voice_preset(profile) == preset
+    assert pick_voice(profile) == provider_voice
+
+
+def test_voice_preset_overrides_delivery_without_changing_the_patient():
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "cases" / "spring-sneezing-v1.json"
+    starter = CaseFile.model_validate_json(fixture.read_text())
+    case = build_patient_case(NewPatient.model_validate({
+        "name": "Alex", "age": 7, "gender": "non-binary", "disease": "Hay fever",
+        "profile": {"voice": "older_adult_female"},
+    }), starter, scenario=None)
+
+    assert case.profile.age == 7 and case.profile.gender is None
+    assert pick_voice(case.profile) == "sage"
+    assert "mature, measured" in build_voice_instructions(case)
+    assert "Voice presentation: female." in build_voice_instructions(case)
+    assert case.facts == starter.facts
+    legacy_profile = case.profile.model_copy(update={"voice": "shimmer"})
+    assert pick_voice(legacy_profile) == "shimmer"
 
 
 def test_authorable_voice_settings_survive_case_publication_and_reload(tmp_path):

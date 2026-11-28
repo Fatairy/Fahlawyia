@@ -6,6 +6,7 @@ from threading import Event
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.app.llm import PatientDraft, PatientGrounding, grounded_patient_model
 from backend.tests.support import create_test_app as create_app
 from backend.tests.support import test_patient_reply as fake_patient_reply
 from backend.app.models import Communication, Observation
@@ -155,6 +156,43 @@ def test_patient_routes_a_paraphrase_with_topic_cues_only(tmp_path):
         assert routes == [question, "What is your blood type?"]
 
 
+def test_repeated_question_varies_wording_without_changing_facts_or_replaying_a_retry(tmp_path):
+    first_reply = "Cycling through the park really sets it off."
+    different_reply = "It flares up when I ride my bike through the park."
+    drafts = []
+
+    def generate(instructions, data):
+        if data["turn_kind"] == "opening":
+            return PatientDraft(reply="Thanks for seeing me.")
+        if not data["authorized_facts"]:
+            return PatientDraft(reply="Go on.")
+        assert data["authorized_facts"] == {"park": first_reply}
+        drafts.append(data)
+        if len(drafts) == 3:
+            assert data["earlier_answers_to_this_question"] == [first_reply]
+            assert "different natural wording" in instructions
+            return PatientDraft(reply=different_reply)
+        return PatientDraft(reply=first_reply if len(drafts) == 1 else "Yeah, " + first_reply.lower())
+
+    model = grounded_patient_model(generate, lambda _instructions, _draft: PatientGrounding(approved=True))
+    with TestClient(create_app(tmp_path / "vip.sqlite3", patient_model=model)) as client:
+        path = start_session(client)
+        first = ask(client, path, "trigger-1", "What makes it worse?")
+        assert ask(client, path, "trigger-1", "What makes it worse?") == first
+        assert len(drafts) == 1
+        for index in range(4):
+            ask(client, path, f"social-{index}", f"Thanks for your time {index}")
+        second = ask(client, path, "trigger-2", "What makes it worse?")
+        assert second["patient_turn"]["text"] == different_reply
+        assert all(turn["text"] != first_reply for turn in drafts[-1]["recent_dialogue"])
+        feedback = client.post(path + "/finish").json()["consultation_feedback"]
+        assert feedback["patient_facts_revealed"] == [{
+            "patient_fact_id": "park",
+            "patient_statement": first_reply,
+            "patient_reply_turn_ids": [first["patient_turn"]["turn_id"], second["patient_turn"]["turn_id"]],
+        }]
+
+
 @pytest.mark.parametrize("invalid_reply", [None, " ", {"reply": "malformed"}, "x" * 701])
 def test_invalid_patient_model_output_returns_503_without_saving_a_turn(tmp_path, invalid_reply):
     with TestClient(create_app(
@@ -247,6 +285,19 @@ def test_legacy_database_keeps_finished_checklist(tmp_path):
     with sqlite3.connect(db_path) as connection:
         connection.executescript("""
             DROP TABLE model_communication_feedback;
+            ALTER TABLE session_scores RENAME TO modern_scores;
+            CREATE TABLE session_scores (
+                session_id TEXT PRIMARY KEY REFERENCES consultation_feedback(session_id),
+                student_name TEXT NOT NULL,
+                patient_name TEXT NOT NULL,
+                guessed_disease TEXT NOT NULL,
+                actual_disease TEXT NOT NULL,
+                score INTEGER NOT NULL CHECK (score IN (0, 100))
+            );
+            INSERT INTO session_scores
+            SELECT session_id, student_name, patient_name, guessed_disease, actual_disease, 100
+            FROM modern_scores;
+            DROP TABLE modern_scores;
             ALTER TABLE consultation_feedback RENAME TO debriefs;
             ALTER TABLE debriefs RENAME COLUMN feedback_json TO payload_json;
             ALTER TABLE turns DROP COLUMN audio_sha256;
@@ -263,6 +314,8 @@ def test_legacy_database_keeps_finished_checklist(tmp_path):
         retrieved = restarted.get(path).json()
         assert retrieved["debrief_status"] == "checklist"
         assert retrieved["score"] == 100
+        assert retrieved["score_breakdown"] is None
+        assert retrieved["diagnosis_matched"] is True
         assert retrieved["consultation_feedback"]["patient_facts_revealed"][0]["patient_fact_id"] == "park"
         assert retrieved["consultation_feedback"]["topics_to_review"][-1] == {
             "topic": "eye_symptoms",

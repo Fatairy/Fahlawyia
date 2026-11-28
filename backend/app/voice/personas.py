@@ -71,15 +71,31 @@ ARCHETYPES: dict[str, dict[str, str]] = {
 
 DEFAULT_BRAIN = "You are an ordinary, cooperative patient: slightly nervous, polite and plain-spoken."
 
-# Voice per (gender, age band). Instructions below carry age and emotion on top of this.
-# Voices are a matter of taste; set profile.voice in the database to override.
-VOICES = {
-    ("male", "old"): "onyx",
-    ("male", "adult"): "ash",
-    ("male", "young"): "echo",
-    ("female", "old"): "sage",
-    ("female", "adult"): "coral",
-    ("female", "young"): "nova",
+# A preset combines an OpenAI voice with age-appropriate delivery. Existing
+# profiles may still store an OpenAI voice ID directly, including legacy names.
+VOICE_PRESETS = {
+    "child_male": "echo",
+    "child_female": "shimmer",
+    "child_neutral": "ballad",
+    "teen_male": "verse",
+    "teen_female": "shimmer",
+    "teen_neutral": "alloy",
+    "young_adult_male": "echo",
+    "young_adult_female": "nova",
+    "young_adult_neutral": "marin",
+    "adult_male": "ash",
+    "adult_female": "coral",
+    "adult_neutral": "marin",
+    "older_adult_male": "onyx",
+    "older_adult_female": "sage",
+    "older_adult_neutral": "ballad",
+}
+VOICE_DELIVERY = {
+    "child": "Use a light, youthful tone suitable for a child. Keep the delivery clear and natural.",
+    "teen": "Use the relaxed, youthful cadence of a teenager. Keep the delivery clear and natural.",
+    "young_adult": "Use the lighter, conversational cadence of a young adult.",
+    "adult": "Use a natural adult speaking voice.",
+    "older_adult": "Use a mature, measured speaking voice suitable for an elderly adult.",
 }
 
 SPEECH_PACE = {
@@ -97,16 +113,26 @@ SPEECH_INTENSITY = {
 def age_band(age: int | None) -> str:
     if age is None:
         return "adult"
-    return "young" if age < 30 else "old" if age >= 65 else "adult"
+    for upper_bound, band in ((13, "child"), (18, "teen"), (30, "young_adult"), (65, "adult")):
+        if age < upper_bound:
+            return band
+    return "older_adult"
+
+
+def voice_preset(profile: PatientProfile) -> str:
+    if profile.voice and profile.voice in VOICE_PRESETS:
+        return profile.voice
+    presentation = profile.gender or "neutral"
+    return f"{age_band(profile.age)}_{presentation}"
 
 
 def pick_voice(profile: PatientProfile) -> str | None:
-    """The provider voice for this patient, or None to use the configured default."""
-    if profile.voice:
+    """Resolve a delivery preset or a legacy override to a provider voice."""
+    if profile.voice and profile.voice not in VOICE_PRESETS:
         return profile.voice
-    if profile.gender is None:
+    if not profile.voice and profile.age is None and profile.gender is None:
         return None
-    return VOICES[(profile.gender, age_band(profile.age))]
+    return VOICE_PRESETS[voice_preset(profile)]
 
 
 def _traits(profile: PatientProfile) -> tuple[list[str], list[str]]:
@@ -165,22 +191,14 @@ def build_voice_instructions(case: CaseFile) -> str:
     """Acting direction for the text-to-speech model."""
     p = case.profile
     known, free = _traits(p)
-    parts = []
-    who = " ".join(
-        x
-        for x in [
-            f"{p.age}-year-old" if p.age is not None else "",
-            p.gender or "",
-            "patient",
-        ]
-        if x
-    )
-    parts.append(f"You are voicing a {who} in a doctor's consulting room, speaking {LANGUAGES[p.language]}.")
-    band = age_band(p.age) if p.age is not None else None
-    if band == "old":
-        parts.append("The voice is elderly: slower, slightly husky or frail, with natural pauses.")
-    elif band == "young":
-        parts.append("The voice is young and lighter, with a contemporary, casual rhythm.")
+    explicit_preset = p.voice in VOICE_PRESETS
+    descriptors = [f"{p.age}-year-old" if p.age is not None else "", p.gender or ""]
+    who = "fictional patient" if explicit_preset else " ".join(part for part in [*descriptors, "patient"] if part)
+    parts = [f"You are voicing a {who} in a doctor's consulting room, speaking {LANGUAGES[p.language]}."]
+    if p.age is not None or p.gender is not None or explicit_preset:
+        band, presentation = voice_preset(p).rsplit("_", 1)
+        parts.append(VOICE_DELIVERY[band])
+        parts.append(f"Voice presentation: {presentation}.")
     if p.accent:
         parts.append(f"Accent: {p.accent}.")
     if p.language == "de":

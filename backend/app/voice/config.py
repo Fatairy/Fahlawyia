@@ -25,7 +25,7 @@ class VoiceConfig:
     api_key: str | None = None
     # Each stage takes an ordered list. The first model your key can use wins, so a retired
     # or unavailable model degrades to the next one instead of breaking the demo.
-    llm_models: tuple[str, ...] = ("gpt-5-mini", "gpt-4.1-mini", "gpt-4o-mini")  # patient brain
+    llm_models: tuple[str, ...] = ("gpt-5.4-mini", "gpt-5-mini", "gpt-4.1-mini")
     stt_models: tuple[str, ...] = ("gpt-transcribe",)
     live_stt_model: str = "gpt-live-transcribe"
     tts_models: tuple[str, ...] = ("gpt-realtime-2.1-mini", "gpt-4o-mini-tts")

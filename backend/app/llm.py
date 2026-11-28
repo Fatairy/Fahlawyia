@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 from collections.abc import Callable
 from typing import TypedDict
 
@@ -11,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from .models import Communication, ConsultationFeedback, NewPatient, PatientScenario, Turn
 
 logger = logging.getLogger("uvicorn.error.vip.llm")
+DEFAULT_PATIENT_MODEL = "gpt-5.4-mini"
 DEFAULT_FEEDBACK_MODEL = "gpt-6.2-sol"
 
 type PatientModel = Callable[[str, list[Turn], str | None, dict[str, str]], str | None]
@@ -55,10 +57,18 @@ NO_FACTS_RETRY = """Generate a short, neutral request for clarification. The
 learner's exact wording is omitted. Ask them to explain or rephrase without
 guessing what they asked or discussing anything about the patient."""
 
-MATCHED_INSTRUCTIONS = """Answer using every supplied fact. Rephrase in everyday
-language. Keep wording for quantities, such as 'once or twice a week', exactly
-as supplied. Preserve each detail. Never confirm a premise the facts do not
-support. Keep any reaction short and free of additional claims."""
+MATCHED_INSTRUCTIONS = """Answer using every supplied fact in the patient's own
+everyday words. The case notes are reference facts. Keep wording for quantities,
+such as 'once or twice a week', exactly as supplied. Preserve each detail. Never
+confirm a premise the facts do not support. Keep any reaction short and free of
+additional claims."""
+
+REPEATED_QUESTION_INSTRUCTIONS = """This question came up before. Give the same
+facts in different natural wording. Change the wording of a clause, the
+sentence structure, or the order of the details. Preserve the facts and
+quantities. Changing punctuation or tacking a greeting onto an earlier
+sentence does not count. Compare the new reply with the earlier answers
+before returning it."""
 
 PATIENT_GROUNDING_INSTRUCTIONS = """Check the draft for a fictional patient interview.
 Return a JSON object with one boolean field named approved. Reject claims that
@@ -76,7 +86,10 @@ family or surroundings. The question does not authorize any claims."""
 
 MATCHED_GROUNDING = """Approve only if every supplied detail remains intact,
 including locations, quantities, dates, frequencies, and negative findings.
-Reject added premises, invented facts, or an unrelated answer."""
+Judge factual meaning. Everyday synonyms convey the same detail, for example
+cycling and riding a bike, or stuffy and congested. A short conversational
+acknowledgment is acceptable. Reject added premises, invented facts, or an
+unrelated answer."""
 
 MAX_PATIENT_REPLY_CHARS = 700
 
@@ -126,11 +139,37 @@ def build_question_router(select: Callable[[str, dict], QuestionSelection | None
     return route
 
 
+def wording_key(text: str) -> tuple[str, ...]:
+    return tuple(re.findall(r"\w+", text.casefold().replace("’", "'")))
+
+
+def answers_to_repeated_question(dialogue: list[Turn], question: str | None) -> list[str]:
+    if question is None:
+        return []
+    key = wording_key(question)
+    return [
+        reply.text for inquiry, reply in zip(dialogue, dialogue[1:])
+        if inquiry.role == "student" and reply.role == "patient" and wording_key(inquiry.text) == key
+    ][-3:]
+
+
+def echoes_earlier_answer(reply: str, earlier: set[tuple[str, ...]]) -> bool:
+    key = wording_key(reply)
+    if key in earlier:
+        return True
+    for answer in earlier:
+        extra_words = len(key) - len(answer)
+        if len(answer) >= 4 and 1 <= extra_words <= 3:
+            if any(key[offset:offset + len(answer)] == answer for offset in range(extra_words + 1)):
+                return True
+    return False
+
+
 def grounded_patient_model(
     generate: Callable[[str, dict], PatientDraft | None],
     verify: Callable[[str, dict], PatientGrounding | None],
 ) -> PatientModel:
-    def write(persona: str, recent_turns: list[Turn], question: str | None, authorized: dict[str, str]) -> str | None:
+    def write(persona: str, dialogue: list[Turn], question: str | None, authorized: dict[str, str]) -> str | None:
         evidence = {
             "turn_kind": "opening" if question is None else "reply",
             "student_question": question,
@@ -140,7 +179,7 @@ def grounded_patient_model(
             **evidence,
             "persona": persona,
             "recent_dialogue": [
-                turn.model_dump(include={"role", "text"}) for turn in recent_turns
+                turn.model_dump(include={"role", "text"}) for turn in dialogue[-6:]
             ] if authorized else [],
         }
         if question is None:
@@ -156,17 +195,27 @@ def grounded_patient_model(
         if question is not None and not authorized:
             retry_instructions = f"{PATIENT_INSTRUCTIONS}\n{NO_FACTS_RETRY}"
             retry_context = {**context, "student_question": None}
+        earlier_answers = answers_to_repeated_question(dialogue, question)
+        repeated_wording = {wording_key(answer) for answer in earlier_answers}
+        if earlier_answers:
+            context["earlier_answers_to_this_question"] = earlier_answers
+            retry_context = {**retry_context, "earlier_answers_to_this_question": earlier_answers, "recent_dialogue": []}
+            instructions += f"\n{REPEATED_QUESTION_INSTRUCTIONS}"
+            retry_instructions += f"\n{REPEATED_QUESTION_INSTRUCTIONS}"
+        verified_repeat = None
         for attempt in range(2):
             draft = generate(retry_instructions, retry_context) if attempt else generate(instructions, context)
             if draft is None:
                 continue
             reply = draft.reply.strip()
             if not 1 <= len(reply) <= MAX_PATIENT_REPLY_CHARS:
-                return None
+                continue
             grounding = verify(grounding_instructions, {**evidence, "draft_reply": reply})
             if grounding is not None and grounding.approved:
-                return reply
-        return None
+                if not echoes_earlier_answer(reply, repeated_wording):
+                    return reply
+                verified_repeat = reply
+        return verified_repeat
 
     return write
 
@@ -215,8 +264,13 @@ def configured_model(variable: str, default: str = "") -> str:
     return os.getenv(variable, default).strip()
 
 
+def configured_patient_model() -> str:
+    default = "" if os.getenv("VIP_LLM_MODEL", "").strip() else DEFAULT_PATIENT_MODEL
+    return configured_model("VIP_PATIENT_MODEL", default)
+
+
 def load_patient_model() -> PatientModel | None:
-    model = configured_model("VIP_PATIENT_MODEL")
+    model = configured_patient_model()
     if not model:
         return None
     return grounded_patient_model(
@@ -226,7 +280,7 @@ def load_patient_model() -> PatientModel | None:
 
 
 def load_question_router() -> QuestionRouter | None:
-    model = configured_model("VIP_PATIENT_MODEL")
+    model = configured_patient_model()
     if not model:
         return None
     return build_question_router(response_parser(model, 3.0, "question routing", QuestionSelection))
@@ -251,7 +305,7 @@ def load_feedback_model() -> FeedbackModel | None:
 
 
 def load_scenario_model() -> ScenarioModel | None:
-    model = configured_model("VIP_PATIENT_MODEL")
+    model = configured_patient_model()
     if not model:
         return None
     parse = response_parser(model, 8.0, "case setup", PatientScenario)

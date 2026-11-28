@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+import pytest
 
 from backend.tests.support import create_test_app as create_app
 from backend.app.models import NewPatient, PatientScenario
@@ -44,7 +45,8 @@ def test_patient_creation_scoring_retries_and_scoreboard(tmp_path):
         finished = student.post(route + "/finish", json=submission)
         assert finished.status_code == 200
         result = finished.json()
-        assert result["score"] == 100 and result["diagnosis_matched"] is True
+        assert result["score"] == 47 and result["diagnosis_matched"] is True
+        assert result["score_breakdown"]["diagnosis_match_method"] == "exact"
         assert result["patient_name"] == "Alex Reed"
         assert result["guessed_disease"] == "HAY   fever"
         assert result["debrief"]["asked"][0]["topic"] == "complaint"
@@ -55,7 +57,7 @@ def test_patient_creation_scoring_retries_and_scoreboard(tmp_path):
 
         wrong = open_consultation(student, case["case_id"])
         wrong_result = student.post(wrong + "/finish", json={"student_name": "Robin", "diagnosis": "Asthma"})
-        assert wrong_result.json()["score"] == 0
+        assert wrong_result.json()["score"] == 7
         assert wrong_result.json()["diagnosis_matched"] is False
 
         ungraded = open_consultation(student, case["case_id"])
@@ -74,11 +76,11 @@ def test_patient_creation_scoring_retries_and_scoreboard(tmp_path):
         assert scores.json() == [
             {
                 "student_name": "Robin", "patient_name": "Alex Reed", "guessed_disease": "Asthma",
-                "actual_disease": "Hay fever", "score": 0,
+                "actual_disease": "Hay fever", "score": 7, "diagnosis_matched": False,
             },
             {
                 "student_name": "Jordan", "patient_name": "Alex Reed", "guessed_disease": "HAY   fever",
-                "actual_disease": "Hay fever", "score": 100,
+                "actual_disease": "Hay fever", "score": 47, "diagnosis_matched": True,
             },
         ]
 
@@ -88,10 +90,12 @@ def test_bundled_cases_expose_scoring_availability_and_preserve_debrief(tmp_path
         walter = open_consultation(student, "walter-swollen-ankles-v1")
         assert student.get(walter).json()["can_score_diagnosis"] is True
         scored = student.post(walter + "/finish", json={"student_name": "Jordan", "diagnosis": "cfh"})
-        assert scored.status_code == 200 and scored.json()["score"] == 0
+        assert scored.status_code == 200 and scored.json()["diagnosis_matched"] is False
+        assert scored.json()["score_breakdown"]["diagnosis"]["points"] == 0
         walter = open_consultation(student, "walter-swollen-ankles-v1")
         scored = student.post(walter + "/finish", json={"student_name": "Jordan", "diagnosis": "CHF"})
-        assert scored.status_code == 200 and scored.json()["score"] == 100
+        assert scored.status_code == 200 and scored.json()["diagnosis_matched"] is True
+        assert scored.json()["score_breakdown"]["diagnosis_match_method"] == "alias"
         assert "actual_disease" not in scored.json()
 
         lena = open_consultation(student, "lena-bauchschmerzen-de-v1")
@@ -123,3 +127,48 @@ def test_patient_case_uses_a_generated_scenario_without_exposing_its_answer(tmp_
         })
         assert targeted.json()["patient_turn"]["text"] == "Bright light makes it worse."
         assert client.post(route + "/finish", json={"student_name": "Taylor", "diagnosis": "migraine"}).json()["score"] == 100
+
+
+@pytest.mark.parametrize(
+    ("diagnosis", "method", "points"),
+    [
+        ("hay-fever", "exact", 40),
+        ("hay fevre", "typo", 40),
+        ("hay fevr", "typo", 40),
+        ("not hay fever", "none", 0),
+        ("hay fever or asthma", "none", 0),
+        ("asthma", "none", 0),
+    ],
+)
+def test_diagnosis_and_history_have_independent_grades(tmp_path, diagnosis, method, points):
+    with TestClient(create_app(tmp_path / "vip.sqlite3")) as client:
+        route = open_consultation(client, "spring-sneezing-v1")
+        first = client.get(route).json()["turns"]
+        turns = []
+        for client_turn_id in ("follow-up", "repeated-question"):
+            response = client.post(route + "/turns/text", json={
+                "client_turn_id": client_turn_id, "text": "What makes it worse?",
+            })
+            assert response.status_code == 200
+            turns.append(response.json())
+        submission = {"student_name": "Jordan", "diagnosis": diagnosis}
+        finished = client.post(route + "/finish", json=submission)
+        assert finished.status_code == 200
+        result = finished.json()
+        grade = result["score_breakdown"]
+
+        assert result["diagnosis_matched"] is (points > 0)
+        assert grade["diagnosis_match_method"] == method
+        assert grade["diagnosis"]["points"] == points
+        assert grade["history_coverage"]["points"] == 9
+        assert grade["facts_elicited"]["points"] == 3
+        assert grade["question_technique"]["points"] == 10
+        assert result["score"] == points + 22
+        assert grade["techniques"][0]["evidence_turn_ids"] == [first[1]["turn_id"]]
+        assert grade["techniques"][1]["evidence_turn_ids"] == [
+            first[2]["turn_id"], turns[0]["student_turn"]["turn_id"], turns[0]["patient_turn"]["turn_id"],
+        ]
+        assert grade["history_coverage"]["evidence_turn_ids"] == [turn["student_turn"]["turn_id"] for turn in turns]
+        assert turns[0]["patient_turn"]["turn_id"] in grade["facts_elicited"]["evidence_turn_ids"]
+        assert "actual_disease" not in result
+        assert client.post(route + "/finish", json=submission).json() == result

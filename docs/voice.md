@@ -45,7 +45,7 @@ Send one turn at a time. The server sends `turn.saved` before any speech events,
 
 ## Author and audition a voice
 
-In **Doctor → Persona and voice**, choose the patient’s language, up to two traits, a built-in voice, an accent, speed, expression, and optional delivery notes. For a privacy-conscious patient, pair a guarded persona with a slow pace and subtle expression. For a rushed patient, choose a brisk pace and shorter replies. Start a doctor preview to hear the combination. Keep notes about tone and delivery separate from the case’s clinical facts.
+In **Doctor → Persona and voice**, choose the patient’s language, up to two traits, an accent, speed, expression, and optional delivery notes. **Automatic** selects a voice based on age and gender. Authors can also choose a descriptive child, teen, young adult, adult, or older adult voice, including neutral voices. Start a doctor preview to hear the combination. Keep notes about tone and delivery separate from clinical facts.
 
 ## Files and configuration
 

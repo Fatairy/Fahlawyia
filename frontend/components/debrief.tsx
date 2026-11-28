@@ -15,6 +15,18 @@ const labels: Record<string, string> = {
   daily_impact: "Impact on daily activities",
 };
 
+const scoreLabels = {
+  diagnosis: "Diagnosis",
+  history_coverage: "History topics covered",
+  facts_elicited: "Distinct facts gathered",
+  question_technique: "Question technique",
+} as const;
+
+const techniqueLabels = {
+  open_question: "Start with an open question about the main concern",
+  focused_follow_up: "Use a focused follow-up to gather a new fact",
+} as const;
+
 function label(value: string): string {
   return labels[value] ?? value.replaceAll("_", " ");
 }
@@ -35,6 +47,7 @@ export function DebriefView({ id }: { id: string }) {
   }, [id]);
 
   const feedback = session?.consultation_feedback;
+  const score = session?.score_breakdown;
 
   function evidence(ids: string[]) {
     return ids.map((turnId) => {
@@ -53,7 +66,7 @@ export function DebriefView({ id }: { id: string }) {
     <>
       <section className="page-intro compact">
         <h1>Consultation Assessment</h1>
-        <p>Review your diagnostic accuracy and history-taking coverage.</p>
+        <p>Review your diagnosis, the questions you asked, and how you gathered information.</p>
       </section>
 
       {error && (
@@ -76,7 +89,7 @@ export function DebriefView({ id }: { id: string }) {
         <>
           <section className="score-banner" aria-label="Score summary">
             <div>
-              <span className="turn-label">Diagnosis Score</span>
+              <span className="turn-label">{score ? "Consultation Score" : "Diagnosis Score"}</span>
               <div className="score-number">{session.score === null ? "Ungraded" : `${session.score} / 100`}</div>
               {session.guessed_disease && (
                 <p style={{ marginTop: "0.4rem", marginBottom: 0 }}>
@@ -87,21 +100,55 @@ export function DebriefView({ id }: { id: string }) {
 
             {session.diagnosis_matched !== null && (
               <span className={`badge ${session.diagnosis_matched ? "success" : "danger"}`}>
-                {session.diagnosis_matched ? "Correct Diagnosis" : "Incorrect Diagnosis"}
+                {score?.diagnosis_match_method === "typo" ? "Diagnosis accepted with a spelling correction"
+                  : session.diagnosis_matched ? "Correct Diagnosis" : "Incorrect Diagnosis"}
               </span>
             )}
           </section>
           {session.feedback_status === "checklist" && <p className="note">Checklist feedback based on the saved consultation.</p>}
 
           <div className="debrief-grid">
+            {score && (
+              <section className="panel full-width">
+                <h2>How your score was earned</h2>
+                <ul className="evidence-list">
+                  {(Object.keys(scoreLabels) as (keyof typeof scoreLabels)[]).map((key) => (
+                    <li key={key}>
+                      <strong>{scoreLabels[key]}</strong> {score[key].points} / {score[key].max_points}{" "}
+                      {key !== "question_technique" && (
+                        <span className="evidence-links">{evidence(score[key].evidence_turn_ids)}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <h3>Question technique</h3>
+                <ul className="evidence-list">
+                  {score.techniques.map((item) => (
+                    <li key={item.criterion}>
+                      {techniqueLabels[item.criterion]} {item.points} / {item.max_points}{" "}
+                      <span className="evidence-links">{evidence(item.evidence_turn_ids)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
             <section className="panel">
               <h2>Topics you asked about</h2>
               {feedback.topics_asked_about.length ? (
                 <ul className="evidence-list">
                   {feedback.topics_asked_about.map(({ topic_name, student_question_turn_ids }) => (
                     <li key={topic_name}>
-                      {label(topic_name)}{" "}
-                      <span className="evidence-links">{evidence(student_question_turn_ids)}</span>
+                      <strong>{label(topic_name)}</strong>
+                      {student_question_turn_ids.map((turnId) => {
+                        const turn = session.turns.find((item) => item.turn_id === turnId);
+                        return turn ? (
+                          <div key={turnId}>
+                            <q>{turn.text}</q>{" "}
+                            <span className="evidence-links">{evidence([turnId])}</span>
+                          </div>
+                        ) : null;
+                      })}
                     </li>
                   ))}
                 </ul>

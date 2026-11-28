@@ -23,7 +23,7 @@ Call the same-origin `/api` routes from Next.js. For direct FastAPI calls, leave
 | POST `/api/sessions/{session_id}/turns/text` | Existing text composer | `200 TurnPair` with the saved student and patient turns. |
 | POST `/api/sessions/{session_id}/turns/audio` | Existing **Hold to talk** control | `200 TurnPair` with the transcribed student turn and saved patient reply. |
 | GET `/api/sessions/{session_id}/turns/{turn_id}/speech` | Existing **Play reply** control and automatic playback | `200 audio/mpeg` stream for a saved patient turn. |
-| POST `/api/sessions/{session_id}/finish` | Student diagnosis form or **Finish without scoring** | `200 Session`, including `consultation_feedback` and nullable `score` and `diagnosis_matched`. |
+| POST `/api/sessions/{session_id}/finish` | Student diagnosis form or **Finish without scoring** | `200 Session`, including `consultation_feedback` and nullable `score`, `score_breakdown`, and `diagnosis_matched`. |
 | GET `/api/voice/status` | Optional voice availability indicator inside the consultation | `200` with `enabled` and provider usage information. |
 | GET `/api/voice/models` | Optional operator diagnostics | `200` with model visibility by stage. Actual provider access is tested by making a spoken turn. |
 | GET `/api/health` | Service health check | `200 { "status": "ok" }`. |
@@ -34,7 +34,7 @@ Call the same-origin `/api` routes from Next.js. For direct FastAPI calls, leave
 2. Load diseases and submit the selected `disease_id`. Offer a disease name as a fallback only where needed. When both fields are provided, they must identify the same disease. A stale ID returns `404` and a mismatched name returns `422`. Symptoms are reference data for writing the fictional case. The authoring endpoints take case facts or a disease selection in their request, and neither takes symptom IDs. [Catalog data shapes](knowledge-catalog.md)
 3. After a successful publish, refresh `GET /api/doctor/cases`. The doctor roster includes the optional diagnosis and catalog ID. The student picker uses `GET /api/cases`, which includes the new `CaseSummary`. Its public fields are `case_id`, `title`, `public_briefing`, and optional `name`, `age`, and `gender`.
 4. To preview an authored case, start a session with `{ "case_id": "…", "participant_role": "doctor" }`. Load the guide using that returned session ID. Show `profile`, optional `disease_id`, `findings[]` with `topic` and `text`, and `checklist[]` with `topic` and optional `question`. Use the role saved on `Session` to show the panel. A student session receives `403` from the guide endpoint.
-5. Show `student_name`, `patient_name`, `guessed_disease`, `actual_disease`, and `score` in the scoreboard. Give an empty state when the array has no rows. The API omits sessions finished without a diagnosis. [Scoring endpoints and curl examples](patient-scoring-api.md)
+5. Show `student_name`, `patient_name`, `guessed_disease`, `actual_disease`, and `score` in the scoreboard. Use `diagnosis_matched` for the diagnosis badge. Give an empty state when the array has no rows. The API omits sessions finished without a diagnosis. [Scoring endpoints and curl examples](patient-scoring-api.md)
 
 The quick form calls `POST /api/cases` with `name`, whole-number `age` from 0 to 130, `gender`, the selected `disease_id`, and optional `public_briefing`. The API also accepts a disease name or a structured `profile`. Use the catalog results to populate the picker. For example, the bundled catalog currently uses ID `22` for hay fever.
 
@@ -49,9 +49,9 @@ The authored form calls `POST /api/doctor/cases` with `title`, `public_briefing`
 ## Student diagnosis and results
 
 1. Start with `{ "case_id": "…", "participant_role": "student" }`. Show the diagnosis form after at least one completed exchange when the session has `can_score_diagnosis: true`. A failed model call at start or during a turn returns a retryable `503`.
-2. Send `{ "student_name": "Jordan", "diagnosis": "Hay fever" }` in the first `POST /api/sessions/{session_id}/finish` to record a grade. The case's diagnosis or an accepted alias earns `100` after normalization. Other answers earn `0`. An identical retry is safe. A changed diagnosis on a finished session returns `409`.
+2. Send `{ "student_name": "Jordan", "diagnosis": "Hay fever" }` in the first `POST /api/sessions/{session_id}/finish` to record a grade. The diagnosis earns up to 40 points and accepts reviewed aliases and minor spelling errors. The remaining points reflect the topics, facts, and question technique in the saved interview. An identical retry is safe. A changed diagnosis on a finished session returns `409`.
 3. Offer **Finish without scoring**, which calls the same endpoint with an empty body. For `can_score_diagnosis: false`, go directly to this action and open the debrief on success. The public session contains only the availability flag.
-4. On `/debrief/[id]`, use `GET /api/sessions/{session_id}` so reloads retain the result. Show the numeric score and match outcome when non-null, or show **Ungraded** when the session has finished with a null score. The correct diagnosis is available through the doctor scoreboard.
+4. On `/debrief/[id]`, use `GET /api/sessions/{session_id}` so reloads retain the result. Show the total, match outcome, and available `score_breakdown`, or show **Ungraded** when the session has finished with a null score. Link the evidence IDs and quote the actual student questions. The answer key is available through the doctor scoreboard.
 
 Use `consultation_feedback` and `feedback_status` for the revised debrief. An active consultation has null feedback. `checklist` indicates feedback derived from the transcript, and `ready` indicates that model-generated communication observations passed evidence validation. [Session response fixture](../contracts/vip-v1/session.json)
 

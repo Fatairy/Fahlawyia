@@ -58,7 +58,7 @@ class PatientProfile(BaseModel):
     """Structured acting and voice settings for a fictional patient."""
 
     name: str | None = None
-    age: int | None = Field(default=None, ge=0, le=120)
+    age: int | None = Field(default=None, ge=0, le=130)
     gender: Literal["female", "male"] | None = None
     language: Literal["en", "de"] = "en"
     occupation: str | None = None
@@ -165,12 +165,40 @@ class DiagnosisSubmission(BaseModel):
     diagnosis: DiseaseName
 
 
+ScorePoints = Annotated[int, Field(ge=0, le=100)]
+DiagnosisMatchMethod = Literal["exact", "alias", "typo", "none"]
+
+
+class ScoreComponent(BaseModel):
+    points: ScorePoints
+    max_points: ScorePoints
+    evidence_turn_ids: list[str] = Field(default_factory=list)
+
+
+class QuestionTechnique(ScoreComponent):
+    criterion: Literal["open_question", "focused_follow_up"]
+
+
+class ScoreBreakdown(BaseModel):
+    diagnosis: ScoreComponent
+    history_coverage: ScoreComponent
+    facts_elicited: ScoreComponent
+    question_technique: ScoreComponent
+    techniques: list[QuestionTechnique]
+    diagnosis_match_method: DiagnosisMatchMethod
+
+    @property
+    def total(self) -> int:
+        return self.diagnosis.points + self.history_coverage.points + self.facts_elicited.points + self.question_technique.points
+
+
 class ScoreEntry(BaseModel):
     student_name: str
     patient_name: str
     guessed_disease: str
     actual_disease: str
-    score: Literal[0, 100]
+    score: ScorePoints
+    diagnosis_matched: bool
 
 
 class NewTurn(BaseModel):
@@ -257,7 +285,8 @@ class Session(BaseModel):
     language: Literal["en", "de"] = "en"
     patient_name: str | None = None
     can_score_diagnosis: bool = False
-    score: Literal[0, 100] | None = None
+    score: ScorePoints | None = None
+    score_breakdown: ScoreBreakdown | None = None
     diagnosis_matched: bool | None = None
     guessed_disease: str | None = None
 

@@ -9,11 +9,20 @@ from uuid import uuid4
 from .cases import diagnosis_key
 from .catalog import seed_catalog
 from .debrief import build_consultation_feedback
-from .models import CaseFile, CaseSummary, Communication, ConsultationFeedback, Disease, DoctorCaseSummary, NewTurn, ParticipantRole, RecordedTurn, ScoreEntry, Session, Symptom, Turn, TurnPair
+from .grading import grade_consultation
+from .models import (
+    CaseFile, CaseSummary, Communication, ConsultationFeedback, DiagnosisSubmission, Disease,
+    DoctorCaseSummary, NewTurn, ParticipantRole, RecordedTurn, ScoreBreakdown, ScoreEntry,
+    Session, Symptom, Turn, TurnPair,
+)
 from .patient import PatientReply
 
 
 class UnknownSession(Exception):
+    pass
+
+
+class UnknownCase(Exception):
     pass
 
 
@@ -42,6 +51,7 @@ class SessionStore:
             connection.executescript(schema)
 
         with self.connect(write=True) as connection:
+            self._migrate_score_breakdown(connection)
             columns = {column["name"] for column in connection.execute("PRAGMA table_info(sessions)")}
             if "participant_role" not in columns:
                 connection.execute(
@@ -58,6 +68,8 @@ class SessionStore:
             case_columns = {column["name"] for column in connection.execute("PRAGMA table_info(published_cases)")}
             if "disease_id" not in case_columns:
                 connection.execute("ALTER TABLE published_cases ADD COLUMN disease_id INTEGER REFERENCES diseases(disease_id)")
+            if "archived_at" not in case_columns:
+                connection.execute("ALTER TABLE published_cases ADD COLUMN archived_at TEXT")
             seed_catalog(connection)
             disease_ids = {
                 diagnosis_key(row["disease_name"]): row["disease_id"]
@@ -88,6 +100,37 @@ class SessionStore:
                 if old in columns and new not in columns:
                     connection.execute(f"ALTER TABLE {table} RENAME COLUMN {old} TO {new}")
 
+    @staticmethod
+    def _migrate_score_breakdown(connection: sqlite3.Connection) -> None:
+        columns = {column["name"] for column in connection.execute("PRAGMA table_info(session_scores)")}
+        if "score_breakdown_json" in columns:
+            return
+        connection.execute("ALTER TABLE session_scores RENAME TO session_scores_legacy")
+        connection.execute(
+            """
+            CREATE TABLE session_scores (
+                session_id TEXT PRIMARY KEY REFERENCES consultation_feedback(session_id),
+                student_name TEXT NOT NULL,
+                patient_name TEXT NOT NULL,
+                guessed_disease TEXT NOT NULL,
+                actual_disease TEXT NOT NULL,
+                score INTEGER NOT NULL CHECK (score BETWEEN 0 AND 100),
+                diagnosis_matched INTEGER NOT NULL CHECK (diagnosis_matched IN (0, 1)),
+                score_breakdown_json TEXT
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO session_scores (
+                session_id, student_name, patient_name, guessed_disease, actual_disease, score, diagnosis_matched
+            )
+            SELECT session_id, student_name, patient_name, guessed_disease, actual_disease, score, score = 100
+            FROM session_scores_legacy
+            """
+        )
+        connection.execute("DROP TABLE session_scores_legacy")
+
     def diseases(self) -> list[Disease]:
         with self.connect() as connection:
             rows = connection.execute("SELECT * FROM diseases ORDER BY disease_name").fetchall()
@@ -117,6 +160,12 @@ class SessionStore:
             created_at=now(),
         )
         with self.connect(write=True) as connection:
+            # The case may have been archived while the opening reply was being generated.
+            if connection.execute(
+                "SELECT 1 FROM published_cases WHERE case_id = ? AND archived_at IS NOT NULL",
+                (case.case_id,),
+            ).fetchone():
+                raise UnknownCase()
             connection.execute(
                 """
                 INSERT INTO sessions (session_id, case_id, participant_role, created_at)
@@ -157,7 +206,9 @@ class SessionStore:
 
     def published_cases(self) -> list[CaseSummary]:
         with self.connect() as connection:
-            rows = connection.execute("SELECT case_json FROM published_cases ORDER BY created_at, case_id")
+            rows = connection.execute(
+                "SELECT case_json FROM published_cases WHERE archived_at IS NULL ORDER BY created_at, case_id"
+            )
             return [CaseSummary.model_validate_json(row["case_json"]) for row in rows]
 
     def authored_cases(self, workspace_id: str) -> list[DoctorCaseSummary]:
@@ -165,7 +216,7 @@ class SessionStore:
             rows = connection.execute(
                 """
                 SELECT case_json, disease_id FROM published_cases
-                WHERE workspace_id = ? ORDER BY created_at, case_id
+                WHERE workspace_id = ? AND archived_at IS NULL ORDER BY created_at, case_id
                 """,
                 (workspace_id,),
             )
@@ -174,10 +225,26 @@ class SessionStore:
                 for row in rows
             ]
 
-    def read_published_case(self, case_id: str) -> CaseFile | None:
+    def archive_case(self, workspace_id: str, case_id: str) -> None:
+        with self.connect(write=True) as connection:
+            archived = connection.execute(
+                """
+                UPDATE published_cases SET archived_at = COALESCE(archived_at, ?)
+                WHERE case_id = ? AND workspace_id = ?
+                """,
+                (now(), case_id, workspace_id),
+            )
+            if not archived.rowcount:
+                raise UnknownCase()
+
+    def read_published_case(self, case_id: str, *, include_archived: bool = False) -> CaseFile | None:
         with self.connect() as connection:
             row = connection.execute(
-                "SELECT case_json, disease_id FROM published_cases WHERE case_id = ?", (case_id,)
+                """
+                SELECT case_json, disease_id FROM published_cases
+                WHERE case_id = ? AND (? OR archived_at IS NULL)
+                """,
+                (case_id, include_archived),
             ).fetchone()
             return CaseFile.model_validate_json(row["case_json"]).model_copy(update={"disease_id": row["disease_id"]}) if row else None
 
@@ -187,19 +254,11 @@ class SessionStore:
 
     def prepare_turn(
         self, session_id: str, request: NewTurn, *, audio_sha256: str | None = None,
-    ) -> TurnPair | list[Turn]:
+    ) -> TurnPair | None:
         with self.connect() as connection:
-            existing = self._existing_or_active(
+            return self._existing_or_active(
                 connection, session_id, request.client_turn_id, text=request.text, audio_sha256=audio_sha256,
             )
-            if existing is not None:
-                return existing
-
-            rows = connection.execute(
-                "SELECT * FROM turns WHERE session_id = ? ORDER BY seq DESC LIMIT 6",
-                (session_id,),
-            ).fetchall()
-            return [Turn.model_validate(dict(row)) for row in reversed(rows)]
 
     def append(
         self, session_id: str, request: NewTurn, reply: PatientReply, *, audio_sha256: str | None = None,
@@ -237,17 +296,19 @@ class SessionStore:
             self._insert_turn(connection, session_id, patient)
             return TurnPair(student_turn=student, patient_turn=patient)
 
-    def finish(self, session_id: str, case: CaseFile, score: ScoreEntry | None = None) -> tuple[Session, bool]:
+    def finish(
+        self, session_id: str, case: CaseFile, submission: DiagnosisSubmission | None = None,
+    ) -> tuple[Session, bool]:
         with self.connect(write=True) as connection:
             session = self._session_row(connection, session_id)
             if session["finished_at"]:
-                if score is not None:
+                if submission is not None:
                     saved = connection.execute(
                         "SELECT student_name, guessed_disease FROM session_scores WHERE session_id = ?",
                         (session_id,),
                     ).fetchone()
                     if saved is None or (saved["student_name"], saved["guessed_disease"]) != (
-                        score.student_name, score.guessed_disease,
+                        submission.student_name, submission.diagnosis,
                     ):
                         raise SessionConflict("This session has already finished. Its diagnosis cannot be changed.")
                 return self._read(connection, session_id), False
@@ -259,15 +320,22 @@ class SessionStore:
                 "INSERT INTO consultation_feedback (session_id, feedback_json) VALUES (?, ?)",
                 (session_id, feedback.model_dump_json()),
             )
-            if score is not None:
+            if submission is not None:
+                catalog = (
+                    row["disease_name"] for row in connection.execute("SELECT disease_name FROM diseases")
+                )
+                grade = grade_consultation(case, turns, feedback, submission.diagnosis, catalog)
                 connection.execute(
                     """
                     INSERT INTO session_scores (
-                        session_id, student_name, patient_name, guessed_disease, actual_disease, score
-                    ) VALUES (?, ?, ?, ?, ?, ?)
+                        session_id, student_name, patient_name, guessed_disease, actual_disease, score,
+                        diagnosis_matched, score_breakdown_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (session_id, score.student_name, score.patient_name, score.guessed_disease,
-                     score.actual_disease, score.score),
+                    (
+                        session_id, submission.student_name, case.name or case.title, submission.diagnosis,
+                        case.disease, grade.total, grade.diagnosis_match_method != "none", grade.model_dump_json(),
+                    ),
                 )
             connection.execute(
                 "UPDATE sessions SET finished_at = ? WHERE session_id = ?",
@@ -279,7 +347,7 @@ class SessionStore:
         with self.connect() as connection:
             rows = connection.execute(
                 """
-                SELECT student_name, patient_name, guessed_disease, actual_disease, score
+                SELECT student_name, patient_name, guessed_disease, actual_disease, score, diagnosis_matched
                 FROM session_scores
                 JOIN sessions USING (session_id)
                 ORDER BY sessions.finished_at DESC, session_scores.session_id DESC
@@ -369,7 +437,8 @@ class SessionStore:
             """
             SELECT consultation_feedback.feedback_json,
                    model_communication_feedback.communication_feedback_json,
-                   session_scores.score, session_scores.guessed_disease
+                   session_scores.score, session_scores.guessed_disease,
+                   session_scores.diagnosis_matched, session_scores.score_breakdown_json
             FROM consultation_feedback
             LEFT JOIN model_communication_feedback USING (session_id)
             LEFT JOIN session_scores USING (session_id)
@@ -382,7 +451,7 @@ class SessionStore:
         if feedback is not None and persisted["communication_feedback_json"] is not None:
             feedback.communication_feedback = Communication.model_validate_json(persisted["communication_feedback_json"])
             feedback_status = "ready"
-        score = persisted["score"] if persisted else None
+        breakdown = persisted["score_breakdown_json"] if persisted else None
         return Session(
             session_id=row["session_id"],
             case_id=row["case_id"],
@@ -393,8 +462,9 @@ class SessionStore:
             turns=self._turns(connection, session_id),
             feedback_status=feedback_status,
             consultation_feedback=feedback,
-            score=score,
-            diagnosis_matched=(score == 100) if score is not None else None,
+            score=persisted["score"] if persisted else None,
+            score_breakdown=ScoreBreakdown.model_validate_json(breakdown) if breakdown else None,
+            diagnosis_matched=persisted["diagnosis_matched"] if persisted else None,
             guessed_disease=persisted["guessed_disease"] if persisted else None,
         )
 

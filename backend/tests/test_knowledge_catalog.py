@@ -61,7 +61,9 @@ def test_case_uses_catalog_id_and_preserves_structured_profile(tmp_path):
         reply = restarted.post(url + "/turns/text", json={"client_turn_id": "one", "text": "What brings you in?"})
         assert reply.status_code == 200
         result = restarted.post(url + "/finish", json={"student_name": "Jordan", "diagnosis": "Hay fever"}).json()
-        assert result["score"] == 100
+        assert result["diagnosis_matched"] is True
+        assert result["score_breakdown"]["diagnosis"]["points"] == 40
+        assert 40 < result["score"] < 100
         feedback = result["consultation_feedback"]
         assert set(feedback) == {"topics_asked_about", "patient_facts_revealed", "topics_to_review", "communication_feedback"}
         assert feedback["patient_facts_revealed"][0]["patient_reply_turn_ids"] == [reply.json()["patient_turn"]["turn_id"]]

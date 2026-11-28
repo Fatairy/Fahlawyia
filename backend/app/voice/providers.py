@@ -28,7 +28,12 @@ T = TypeVar("T")
 
 # Rough list prices in USD, used only for the local safety budget. They are estimates:
 # check the provider's pricing page.
-LLM_PRICE_PER_M = {"gpt-5-mini": (0.25, 2.0), "gpt-4.1-mini": (0.40, 1.60), "gpt-4o-mini": (0.15, 0.60)}
+LLM_PRICE_PER_M = {
+    "gpt-5.4-mini": (0.75, 4.50),
+    "gpt-5-mini": (0.25, 2.0),
+    "gpt-4.1-mini": (0.40, 1.60),
+    "gpt-4o-mini": (0.15, 0.60),
+}
 LLM_PRICE_DEFAULT = (0.50, 2.0)  # unknown model: assume a bit more than the cheap tier
 STT_PER_MINUTE = 0.0045
 LIVE_STT_PER_MINUTE = 0.017
@@ -202,7 +207,8 @@ class OpenAIVoice:
             limit = self.config.max_reply_tokens + 600
             try:
                 return client.chat.completions.create(
-                    **base, max_completion_tokens=limit, reasoning_effort="minimal"
+                    **base, max_completion_tokens=limit,
+                    reasoning_effort="none" if model.startswith("gpt-5.4") else "minimal",
                 )
             except Exception as error:
                 if not _is_model_error(error):

@@ -14,7 +14,7 @@ From the repository root, start the API in one terminal. The temporary database 
 
 ```sh
 uv sync --locked --extra voice
-VIP_DB_PATH="$(mktemp -d)/vip.sqlite3" VIP_PATIENT_MODEL=gpt-4.1-mini \
+VIP_DB_PATH="$(mktemp -d)/vip.sqlite3" VIP_PATIENT_MODEL=gpt-5.4-mini \
   uv run --locked --extra voice uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -87,7 +87,7 @@ Supply `OPENAI_API_KEY` in the backend environment. Run the following from the r
 
 ```sh
 uv sync --locked --extra voice
-VIP_PATIENT_MODEL=gpt-4.1-mini VIP_FEEDBACK_MODEL=gpt-6.2-sol \
+VIP_PATIENT_MODEL=gpt-5.4-mini VIP_FEEDBACK_MODEL=gpt-6.2-sol \
   uv run --locked --extra voice uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 

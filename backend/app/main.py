@@ -45,7 +45,7 @@ from .models import (
     TurnPair,
 )
 from .patient import PatientUnavailable, answer_turn, open_conversation
-from .storage import SessionConflict, SessionStore, UnknownSession
+from .storage import SessionConflict, SessionStore, UnknownCase, UnknownSession
 from .voice import OpenAIVoice, VoiceConfig, VoiceProvider, VoiceUnavailable
 from .voice.patient_llm import voice_patient_models
 from .voice.personas import build_voice_instructions, pick_voice
@@ -100,8 +100,8 @@ def create_app(
     session_locks: WeakValueDictionary[str, LockType] = WeakValueDictionary()
     locks_guard = Lock()
 
-    def get_case(case_id: str) -> CaseFile:
-        case = bundled_cases.get(case_id) or store.read_published_case(case_id)
+    def get_case(case_id: str, *, include_archived: bool = True) -> CaseFile:
+        case = bundled_cases.get(case_id) or store.read_published_case(case_id, include_archived=include_archived)
         if case is None:
             raise HTTPException(status_code=404, detail="Case not found.")
         return case
@@ -147,6 +147,10 @@ def create_app(
     @api.exception_handler(UnknownSession)
     async def session_missing(_request: Request, _error: UnknownSession) -> JSONResponse:
         return JSONResponse(status_code=404, content={"detail": "Consultation not found."})
+
+    @api.exception_handler(UnknownCase)
+    async def case_missing(_request: Request, _error: UnknownCase) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"detail": "Case not found."})
 
     @api.exception_handler(SessionConflict)
     async def session_conflict(_request: Request, error: SessionConflict) -> JSONResponse:
@@ -233,6 +237,11 @@ def create_app(
         store.publish_case(workspace_id, case)
         return CaseSummary.model_validate(case.model_dump())
 
+    @api.delete("/doctor/cases/{case_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def remove_case(request: Request, case_id: str) -> None:
+        """Remove a patient from the workspace and public list while preserving consultations."""
+        store.archive_case(require_workspace(request), case_id)
+
     @api.get("/scores", response_model=list[ScoreEntry])
     def scoreboard(request: Request, response: Response) -> list[ScoreEntry]:
         """List completed student diagnoses and scores for the doctor workspace."""
@@ -242,7 +251,7 @@ def create_app(
 
     @api.post("/sessions", response_model=Session, status_code=status.HTTP_201_CREATED, response_model_by_alias=False)
     def start_session(body: NewSession) -> Session:
-        case = get_case(body.case_id)
+        case = get_case(body.case_id, include_archived=False)
         opening = open_conversation(case, patient_model)
         return with_case_identity(store.create(case, body.participant_role, opening), case)
 
@@ -272,11 +281,12 @@ def create_app(
         )
 
     def patient_exchange(session_id: str, body: NewTurn, *, audio_sha256: str | None = None) -> TurnPair:
-        context = store.prepare_turn(session_id, body, audio_sha256=audio_sha256)
-        if isinstance(context, TurnPair):
-            return context
-        case = get_case(store.get(session_id).case_id)
-        reply = answer_turn(case, body.text, context, patient_model, question_router)
+        existing = store.prepare_turn(session_id, body, audio_sha256=audio_sha256)
+        if existing is not None:
+            return existing
+        session = store.get(session_id)
+        case = get_case(session.case_id)
+        reply = answer_turn(case, body.text, session.turns, patient_model, question_router)
         return store.append(session_id, body, reply, audio_sha256=audio_sha256)
 
     @api.post("/sessions/{session_id}/turns/text", response_model=TurnPair)
@@ -437,21 +447,12 @@ def create_app(
         with session_lock(session_id):
             session = store.get(session_id)
             case = get_case(session.case_id)
-            score = None
             if body is not None:
                 if session.participant_role != "student":
                     raise HTTPException(status_code=403, detail="Only student sessions receive a diagnosis score.")
                 if not case.disease:
                     raise HTTPException(status_code=422, detail="Finish this case without scoring to see your feedback.")
-                accepted = {diagnosis_key(label) for label in (case.disease, *case.diagnosis_aliases)}
-                score = ScoreEntry(
-                    student_name=body.student_name,
-                    patient_name=case.name or case.title,
-                    guessed_disease=body.diagnosis,
-                    actual_disease=case.disease,
-                    score=100 if diagnosis_key(body.diagnosis) in accepted else 0,
-                )
-            session, newly_finished = store.finish(session_id, case, score)
+            session, newly_finished = store.finish(session_id, case, body)
             if newly_finished and session.consultation_feedback is not None and feedback_model is not None:
                 communication = coach_communication(session.turns, session.consultation_feedback, feedback_model)
                 if communication is not None:

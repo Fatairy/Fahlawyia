@@ -37,7 +37,9 @@ CREATE TABLE IF NOT EXISTS session_scores (
     patient_name TEXT NOT NULL,
     guessed_disease TEXT NOT NULL,
     actual_disease TEXT NOT NULL,
-    score INTEGER NOT NULL CHECK (score IN (0, 100))
+    score INTEGER NOT NULL CHECK (score BETWEEN 0 AND 100),
+    diagnosis_matched INTEGER NOT NULL CHECK (diagnosis_matched IN (0, 1)),
+    score_breakdown_json TEXT
 );
 
 CREATE TABLE IF NOT EXISTS doctor_workspaces (
@@ -67,5 +69,6 @@ CREATE TABLE IF NOT EXISTS published_cases (
     workspace_id TEXT NOT NULL REFERENCES doctor_workspaces(workspace_id),
     disease_id INTEGER REFERENCES diseases(disease_id),
     case_json TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    archived_at TEXT
 );

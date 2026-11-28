@@ -61,7 +61,7 @@ def build_patient_case(
     gender = patient.gender.casefold()
     patient_profile = patient.profile.model_copy(update={
         "name": patient.name,
-        "age": patient.age if patient.age <= 120 else None,
+        "age": patient.age,
         "gender": gender if gender in ("female", "male") else patient.profile.gender,
     })
     german = patient_profile.language == "de"

@@ -41,7 +41,23 @@ export type StudentScoreRecord = {
   patient_name: string;
   guessed_disease: string;
   actual_disease: string;
-  score: 0 | 100;
+  score: number;
+  diagnosis_matched: boolean;
+};
+
+type ScoreComponent = {
+  points: number;
+  max_points: number;
+  evidence_turn_ids: string[];
+};
+
+type ScoreBreakdown = {
+  diagnosis: ScoreComponent;
+  history_coverage: ScoreComponent;
+  facts_elicited: ScoreComponent;
+  question_technique: ScoreComponent;
+  techniques: (ScoreComponent & { criterion: "open_question" | "focused_follow_up" })[];
+  diagnosis_match_method: "exact" | "alias" | "typo" | "none";
 };
 
 export type Turn = {
@@ -81,7 +97,8 @@ export type Session = {
   consultation_feedback: ConsultationFeedback | null;
   guessed_disease: string | null;
   diagnosis_matched: boolean | null;
-  score: 0 | 100 | null;
+  score: number | null;
+  score_breakdown: ScoreBreakdown | null;
 };
 
 export type CaseGuide = {
@@ -137,6 +154,9 @@ export const api = {
   },
   cases: (signal?: AbortSignal) => request<{ cases: ClinicalCase[] }>("/cases", { signal }),
   doctorCases: (signal?: AbortSignal) => request<{ cases: DoctorCase[] }>("/doctor/cases", { signal }),
+  async removeDoctorCase(caseId: string): Promise<void> {
+    await send("/doctor/cases/" + encodeURIComponent(caseId), { method: "DELETE" });
+  },
   diseases: (signal?: AbortSignal) => request<Disease[]>("/diseases", { signal }),
   createPatient: (input: CreatePatientInput) => post<ClinicalCase>("/cases", input),
   scores: (signal?: AbortSignal) => request<StudentScoreRecord[]>("/scores", { signal }),

@@ -29,9 +29,23 @@ const PERSONALITIES = [
   ["reassurance_seeking", "Reassurance-seeking"],
 ] as const;
 
-const BUILT_IN_VOICES = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"];
+const VOICE_GROUPS = [
+  { id: "child", label: "Child", upperAge: 13, voices: { male: "Child boy", female: "Child girl", neutral: "Child (neutral)" } },
+  { id: "teen", label: "Teen", upperAge: 18, voices: { male: "Teen boy", female: "Teen girl", neutral: "Teen (neutral)" } },
+  { id: "young_adult", label: "Young adult", upperAge: 30, voices: { male: "Young adult man", female: "Young adult woman", neutral: "Young adult (neutral)" } },
+  { id: "adult", label: "Adult", upperAge: 65, voices: { male: "Adult man", female: "Adult woman", neutral: "Adult (neutral)" } },
+  { id: "older_adult", label: "Older adult", upperAge: 131, voices: { male: "Older man", female: "Older woman", neutral: "Older adult (neutral)" } },
+] as const;
 const SPEECH_PACES = ["slow", "natural", "brisk"] as const;
 const SPEECH_INTENSITIES = ["subtle", "natural", "expressive"] as const;
+
+function automaticVoiceLabel(age: string, gender: string): string {
+  const years = Number(age);
+  if (!age.trim() || !Number.isInteger(years) || years < 0) return "Automatic (matches age and gender)";
+  const group = VOICE_GROUPS.find(({ upperAge }) => years < upperAge);
+  const presentation = gender === "Male" ? "male" : gender === "Female" ? "female" : "neutral";
+  return group ? `Automatic · ${group.voices[presentation]}` : "Automatic (matches age and gender)";
+}
 
 function readVoiceProfile(form: HTMLFormElement, personality: string[]): PatientVoiceProfile {
   const data = new FormData(form);
@@ -64,6 +78,10 @@ export default function DoctorDashboardPage() {
   const [loadError, setLoadError] = useState("");
   const [reload, setReload] = useState(0);
   const [previewing, setPreviewing] = useState<string | null>(null);
+  const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [rosterNotice, setRosterNotice] = useState("");
+  const [rosterError, setRosterError] = useState("");
   const [saving, setSaving] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const [error, setError] = useState("");
@@ -145,6 +163,22 @@ export default function DoctorDashboardPage() {
     }
   }
 
+  async function removePatient(patient: DoctorCase) {
+    setRemoving(patient.case_id);
+    setRosterNotice("");
+    setRosterError("");
+    try {
+      await api.removeDoctorCase(patient.case_id);
+      setPatients((current) => current.filter((entry) => entry.case_id !== patient.case_id));
+      setPendingRemoval(null);
+      setRosterNotice(`${patient.name ?? patient.title} removed from the patient list.`);
+    } catch (cause) {
+      setRosterError(readableError(cause));
+    } finally {
+      setRemoving(null);
+    }
+  }
+
   return (
     <>
       <section className="page-intro compact">
@@ -152,7 +186,7 @@ export default function DoctorDashboardPage() {
           <Link href="/">← Back to role selection</Link>
         </p>
         <h1>Doctor Dashboard</h1>
-        <p>Create virtual patient cases and monitor student diagnostic scores.</p>
+        <p>Create virtual patients and review student consultation scores.</p>
       </section>
 
       <div className="doctor-stack">
@@ -255,10 +289,17 @@ export default function DoctorDashboardPage() {
                 </div>
                 <div className="field">
                   <label htmlFor="patient-voice">AI voice</label>
-                  <select id="patient-voice" name="voice" disabled={saving}>
-                    <option value="">Automatic</option>
-                    {BUILT_IN_VOICES.map((voice) => <option key={voice} value={voice}>{voice}</option>)}
+                  <select id="patient-voice" name="voice" aria-describedby="patient-voice-help" disabled={saving}>
+                    <option value="">{automaticVoiceLabel(age, gender)}</option>
+                    {VOICE_GROUPS.map((group) => (
+                      <optgroup key={group.id} label={group.label}>
+                        {Object.entries(group.voices).map(([presentation, label]) => (
+                          <option key={presentation} value={`${group.id}_${presentation}`}>{label}</option>
+                        ))}
+                      </optgroup>
+                    ))}
                   </select>
+                  <p id="patient-voice-help" className="note">Automatic follows the patient’s age and gender. You can choose a different voice for this case.</p>
                 </div>
                 <div className="field">
                   <label htmlFor="patient-personality">Primary personality</label>
@@ -353,8 +394,8 @@ export default function DoctorDashboardPage() {
                     <th>Patient</th>
                     <th>Submitted Diagnosis</th>
                     <th>Actual Disease</th>
-                    <th>Result</th>
-                    <th>Score</th>
+                    <th>Diagnosis Result</th>
+                    <th>Consultation Score</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -365,8 +406,8 @@ export default function DoctorDashboardPage() {
                       <td>{row.guessed_disease}</td>
                       <td>{row.actual_disease}</td>
                       <td>
-                        <span className={`badge ${row.score === 100 ? "success" : "danger"}`}>
-                          {row.score === 100 ? "Correct" : "Incorrect"}
+                        <span className={`badge ${row.diagnosis_matched ? "success" : "danger"}`}>
+                          {row.diagnosis_matched ? "Matched" : "Did not match"}
                         </span>
                       </td>
                       <td>
@@ -383,6 +424,8 @@ export default function DoctorDashboardPage() {
         {/* 3. Active Patient Roster */}
         <section className="panel">
           <h2>Active Patient Roster ({patients.length})</h2>
+          {rosterNotice && <p className="badge success" role="status">{rosterNotice}</p>}
+          {rosterError && <p className="error" role="alert">{rosterError}</p>}
           {loading ? <p role="status">Loading patients…</p> : loadError ? null : patients.length === 0 ? (
             <p className="note">No patients found.</p>
           ) : (
@@ -407,9 +450,32 @@ export default function DoctorDashboardPage() {
                         {p.disease ?? "—"}
                       </td>
                       <td>
-                        <button type="button" className="secondary" disabled={previewing !== null} onClick={() => void preview(p.case_id)}>
-                          {previewing === p.case_id ? "Opening…" : "Preview Case"}
-                        </button>
+                        {pendingRemoval === p.case_id ? (
+                          <>
+                            <p className="note">Remove {p.name ?? p.title} from the patient list? Existing consultations will stay available.</p>
+                            <div className="button-row">
+                              <button type="button" disabled={removing !== null} onClick={() => void removePatient(p)}>
+                                {removing === p.case_id ? "Removing…" : "Confirm Removal"}
+                              </button>
+                              <button type="button" className="secondary" disabled={removing !== null}
+                                onClick={() => { setPendingRemoval(null); setRosterError(""); }}>
+                                Cancel
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="button-row">
+                            <button type="button" className="secondary" disabled={previewing !== null || removing !== null}
+                              onClick={() => void preview(p.case_id)}>
+                              {previewing === p.case_id ? "Opening…" : "Preview Case"}
+                            </button>
+                            <button type="button" className="secondary" disabled={saving || previewing !== null || removing !== null}
+                              aria-label={`Remove ${p.name ?? p.title}`}
+                              onClick={() => { setPendingRemoval(p.case_id); setRosterError(""); setRosterNotice(""); }}>
+                              Remove
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}

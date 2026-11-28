@@ -144,6 +144,7 @@
   "patient_name": "Maya Chen",
   "can_score_diagnosis": true,
   "score": null,
+  "score_breakdown": null,
   "guessed_disease": null,
   "diagnosis_matched": null,
   "debrief_status": "checklist",
