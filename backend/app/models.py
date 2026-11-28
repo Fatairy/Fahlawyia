@@ -6,12 +6,17 @@ Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 RequestID = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 TeachingReference = tuple[str, str]
 ParticipantRole = Literal["student", "doctor"]
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+DiseaseName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
 
 
 class CaseSummary(BaseModel):
     case_id: str
     title: str
     public_briefing: str
+    name: str | None = None
+    age: int | None = None
+    gender: str | None = None
 
 
 class CaseList(BaseModel):
@@ -38,6 +43,7 @@ class CaseFile(CaseSummary):
     voice_direction: str
     facts: dict[str, Fact]
     checklist: list[ChecklistItem]
+    disease: DiseaseName | None = None
 
 
 class GuideFinding(BaseModel):
@@ -91,6 +97,32 @@ class NewCase(BaseModel):
     persona: Text
     presenting_complaint: Text
     facts: list[NewCaseFact] = Field(min_length=1, max_length=20)
+    disease: DiseaseName | None = None
+
+
+class NewPatient(BaseModel):
+    name: ShortText
+    age: Annotated[int, Field(strict=True, ge=0, le=130)]
+    gender: ShortText
+    disease: DiseaseName
+
+
+class PatientScenario(BaseModel):
+    presenting_complaint: Text
+    facts: list[NewCaseFact] = Field(min_length=1, max_length=8)
+
+
+class DiagnosisSubmission(BaseModel):
+    student_name: ShortText
+    diagnosis: DiseaseName
+
+
+class ScoreEntry(BaseModel):
+    student_name: str
+    patient_name: str
+    guessed_disease: str
+    actual_disease: str
+    score: Literal[0, 100]
 
 
 class NewTurn(BaseModel):
@@ -157,3 +189,5 @@ class Session(BaseModel):
     debrief_status: Literal["not_started", "pending", "checklist", "ready"]
     debrief: Debrief | None = None
     sources: list[Source] = Field(default_factory=list)
+    score: Literal[0, 100] | None = None
+    diagnosis_matched: bool | None = None

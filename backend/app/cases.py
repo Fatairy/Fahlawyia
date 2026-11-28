@@ -1,6 +1,8 @@
+import re
+from unicodedata import normalize as normalize_unicode
 from uuid import uuid4
 
-from .models import CaseFile, ChecklistItem, Fact, NewCase
+from .models import CaseFile, ChecklistItem, Fact, NewCase, NewCaseFact, NewPatient, PatientScenario
 from .patient import normalize
 
 
@@ -34,4 +36,50 @@ def build_published_case(draft: NewCase) -> CaseFile:
         voice_direction="Speak naturally in everyday English.",
         facts=facts,
         checklist=checklist,
+        disease=draft.disease,
     )
+
+
+def diagnosis_key(value: str) -> str:
+    return " ".join(normalize_unicode("NFKC", value).casefold().split())
+
+
+def build_patient_case(
+    patient: NewPatient, starter: CaseFile, scenario: PatientScenario | None
+) -> CaseFile:
+    profile = {
+        "title": patient.name,
+        "public_briefing": f"{patient.name}, age {patient.age}, has arrived for a fictional consultation.",
+        "name": patient.name,
+        "age": patient.age,
+        "gender": patient.gender,
+        "persona": f"A fictional patient named {patient.name}, age {patient.age}, gender {patient.gender}.",
+        "disease": patient.disease,
+    }
+    if diagnosis_key(patient.disease) == diagnosis_key(starter.disease or ""):
+        return starter.model_copy(update={**profile, "case_id": str(uuid4())})
+
+    def make_case(details: PatientScenario) -> CaseFile:
+        return build_published_case(NewCase(
+            title=patient.name,
+            public_briefing=profile["public_briefing"],
+            persona=profile["persona"],
+            presenting_complaint=details.presenting_complaint,
+            facts=details.facts,
+        )).model_copy(update=profile)
+
+    if scenario is not None:
+        answer_key = re.compile(r"(?<!\w)" + re.escape(diagnosis_key(patient.disease)) + r"(?!\w)")
+        visible_text = [scenario.presenting_complaint]
+        for fact in scenario.facts:
+            visible_text.extend((fact.topic, fact.detail))
+        if not any(answer_key.search(diagnosis_key(text)) for text in visible_text):
+            try:
+                return make_case(scenario)
+            except ValueError:
+                pass  # Fall back if the generated profile has duplicate or reserved topics.
+
+    return make_case(PatientScenario(
+        presenting_complaint="I wanted to talk about how I've been feeling.",
+        facts=[NewCaseFact(topic="Age", detail=f"I'm {patient.age} years old.", terms=["how old"])],
+    ))

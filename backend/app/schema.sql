@@ -30,6 +30,15 @@ CREATE TABLE IF NOT EXISTS model_feedback (
     communication_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS session_scores (
+    session_id TEXT PRIMARY KEY REFERENCES debriefs(session_id),
+    student_name TEXT NOT NULL,
+    patient_name TEXT NOT NULL,
+    guessed_disease TEXT NOT NULL,
+    actual_disease TEXT NOT NULL,
+    score INTEGER NOT NULL CHECK (score IN (0, 100))
+);
+
 CREATE TABLE IF NOT EXISTS doctor_workspaces (
     workspace_id TEXT PRIMARY KEY
 );

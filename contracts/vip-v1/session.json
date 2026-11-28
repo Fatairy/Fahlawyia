@@ -2,6 +2,8 @@
   "session_id": "cc27f76c-afaf-43bf-9520-615177a2a1c5",
   "case_id": "spring-sneezing-v1",
   "participant_role": "student",
+  "score": null,
+  "diagnosis_matched": null,
   "status": "finished",
   "created_at": "2026-11-28T09:00:00Z",
   "finished_at": "2026-11-28T09:00:08Z",
