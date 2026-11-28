@@ -101,7 +101,10 @@ def test_personality_directions_and_voice_settings_keep_case_facts_intact():
             "speech_pace": "brisk",
             "speech_intensity": "expressive",
         },
-    }), starter, scenario=None)
+    }), starter, scenario=PatientScenario.model_validate({
+        "presenting_complaint": "Ich muss ständig niesen.",
+        "facts": [{"topic": "Alter", "detail": "Ich bin 43 Jahre alt.", "terms": ["wie alt"]}],
+    }))
 
     assert pick_voice(case.profile) == "marin"
     behavior = describe_behaviour(case)

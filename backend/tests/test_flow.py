@@ -98,7 +98,7 @@ def test_patient_model_saves_generated_wording_and_uses_it_as_evidence(tmp_path)
 
     generated = "Well, it flares up when I ride my bike through the park."
 
-    def write(persona, context, question, allowed):
+    def write(persona, context, question, allowed, _difficulty):
         if question is None:
             assert not context and set(allowed) == {"public_briefing"}
             return "I'm glad someone can see me."
@@ -139,7 +139,7 @@ def test_patient_routes_a_paraphrase_with_topic_cues_only(tmp_path):
         routes.append(learner_question)
         return ["nasal"] if learner_question == question else ["unknown-fact"]
 
-    def write(persona, turns, learner_question, facts):
+    def write(persona, turns, learner_question, facts, _difficulty):
         if learner_question == question:
             assert set(facts) == {"nasal"}
             return generated
@@ -169,7 +169,7 @@ def test_repeated_question_varies_wording_without_changing_facts_or_replaying_a_
         assert data["authorized_facts"] == {"park": first_reply}
         drafts.append(data)
         if len(drafts) == 3:
-            assert data["earlier_answers_to_this_question"] == [first_reply]
+            assert data["earlier_answers_on_these_facts"] == [first_reply]
             assert "different natural wording" in instructions
             return PatientDraft(reply=different_reply)
         return PatientDraft(reply=first_reply if len(drafts) == 1 else "Yeah, " + first_reply.lower())
@@ -197,7 +197,7 @@ def test_repeated_question_varies_wording_without_changing_facts_or_replaying_a_
 def test_invalid_patient_model_output_returns_503_without_saving_a_turn(tmp_path, invalid_reply):
     with TestClient(create_app(
         tmp_path / "vip.sqlite3",
-        patient_model=lambda _persona, _turns, question, _facts: "Thanks for seeing me." if question is None else invalid_reply,
+        patient_model=lambda _persona, _turns, question, _facts, _difficulty: "Thanks for seeing me." if question is None else invalid_reply,
     )) as client:
         path = start_session(client)
         reply = client.post(path + "/turns/text", json={"client_turn_id": "one", "text": "When does it get worse?"})

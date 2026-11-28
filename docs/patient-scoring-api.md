@@ -16,7 +16,7 @@ The endpoint returns `201` with `case_id`, `title`, `public_briefing`, `name`, `
 
 You can supply `disease_id` from `GET /api/diseases` in place of `disease`. Both publishing routes accept an optional structured `profile`. [Catalog routes and profile fields](knowledge-catalog.md)
 
-The included hay fever case supplies a key-free scenario for matching conditions. For other conditions, configuring the patient model enables fictional scenario generation. Without a model, or after an invalid generation, the patient uses a minimal general complaint and age. The doctor can still publish authored facts with the existing `POST /api/doctor/cases` route. Its optional `disease` field enables scoring for that case.
+The included hay fever case supplies a key-free scenario for matching conditions. For other conditions, configuring the patient model enables fictional scenario generation. The generated scenario includes two or three pertinent negatives (symptoms the patient does not have). Without a model, or after a failed or invalid generation, `POST /cases` returns `503` and publishes nothing, so the doctor can retry. The doctor can still publish authored facts with the existing `POST /api/doctor/cases` route. Its optional `disease` field enables scoring for that case.
 
 ## Student submits a diagnosis
 

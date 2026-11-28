@@ -858,3 +858,56 @@ textarea {
   margin: 0;
   accent-color: var(--primary);
 }
+/* --- Difficulty picker --- */
+.difficulty-panel h2 {
+  margin-bottom: 0.6rem;
+}
+
+.difficulty-options {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+}
+
+.difficulty-option {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0.35rem 1rem;
+  font-weight: 650;
+  box-shadow: none;
+}
+
+.difficulty-option:hover:not(:disabled) {
+  color: var(--primary);
+  background: var(--surface);
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
+}
+
+.difficulty-option:disabled {
+  background: transparent;
+  border-color: transparent;
+}
+
+.difficulty-option.selected,
+.difficulty-option.selected:hover:not(:disabled) {
+  background: var(--primary);
+  color: #fff;
+}
+
+.difficulty-option.selected:disabled {
+  background: var(--primary);
+  color: #fff;
+  opacity: 0.7;
+}
+
+.difficulty-hint {
+  margin: 0.5rem 0 0;
+}

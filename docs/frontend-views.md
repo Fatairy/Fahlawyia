@@ -42,7 +42,7 @@ The quick form calls `POST /api/cases` with `name`, whole-number `age` from 0 to
 {"name":"Alex Reed","age":28,"gender":"female","disease_id":22,"profile":{"language":"en","personality":["shy"]}}
 ```
 
-Hay fever uses a bundled scenario. For other diseases, the quick form can use the configured scenario model or return a minimal case if generation is unavailable. Use the authored form when the doctor needs to specify the interview facts. [Patient creation behavior](patient-scoring-api.md#doctor-creates-a-patient)
+Hay fever uses a bundled scenario. For other diseases, the quick form uses the configured scenario model and returns `503` without publishing if generation is unavailable. Show the error and let the doctor retry. Use the authored form when the doctor needs to specify the interview facts. [Patient creation behavior](patient-scoring-api.md#doctor-creates-a-patient)
 
 The authored form calls `POST /api/doctor/cases` with `title`, `public_briefing`, `persona`, `presenting_complaint`, and 1–20 `facts`. Each fact has `topic`, `detail`, and up to 12 optional matching `terms`. Give every fact a distinct topic other than the presenting complaint. The disease fields and `profile` are optional. The profile accepts language `en` or `de`, name, age from 0 to 120, gender `female` or `male`, and acting or voice settings such as `personality` and `speech_style`. [Case authoring details](case-authoring.md)
 

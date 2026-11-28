@@ -4,7 +4,9 @@ from backend.app.main import create_app
 from backend.app.models import Turn
 
 
-def test_patient_reply(_persona: str, _turns: list[Turn], question: str | None, facts: dict[str, str]) -> str:
+def test_patient_reply(
+    _persona: str, _turns: list[Turn], question: str | None, facts: dict[str, str], _difficulty: str = "easy",
+) -> str:
     if question is None:
         return "Thanks for seeing me."
     if facts:

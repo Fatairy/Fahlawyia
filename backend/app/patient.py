@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 
 from .llm import MAX_PATIENT_REPLY_CHARS, PatientModel, QuestionRouter
-from .models import CaseFile, Turn
+from .models import CaseFile, Difficulty, Turn
 from .voice.personas import describe_behaviour, language_rule
 
 logger = logging.getLogger("uvicorn.error.vip.patient")
@@ -45,6 +45,7 @@ def answer_turn(
     recent_turns: list[Turn],
     patient_model: PatientModel | None = None,
     question_router: QuestionRouter | None = None,
+    difficulty: Difficulty = "easy",
 ) -> PatientReply:
     if patient_model is None:
         raise PatientUnavailable("An OpenAI patient model is required to continue the consultation.")
@@ -52,7 +53,7 @@ def answer_turn(
     facts = {fact_id: case.facts[fact_id] for fact_id in fact_ids}
     authorized = {fact_id: fact.line for fact_id, fact in facts.items()}
     return PatientReply(
-        text=generate_patient_reply(case, text, recent_turns, authorized, patient_model),
+        text=generate_patient_reply(case, text, recent_turns, authorized, patient_model, difficulty),
         topic_ids=list(dict.fromkeys(fact.topic for fact in facts.values())),
         fact_ids=fact_ids,
     )
@@ -119,12 +120,13 @@ def generate_patient_reply(
     recent_turns: list[Turn],
     authorized: dict[str, str],
     model: PatientModel | None,
+    difficulty: Difficulty = "easy",
 ) -> str:
     if model is None:
         raise PatientUnavailable("An OpenAI patient model is required to start or continue the consultation.")
     persona = f"{language_rule(case.profile.language)}\n{describe_behaviour(case)}"
     try:
-        reply = model(persona, recent_turns, text, authorized.copy())
+        reply = model(persona, recent_turns, text, authorized.copy(), difficulty)
     except Exception as error:
         logger.warning("VIP patient model unavailable (%s)", type(error).__name__)
         raise PatientUnavailable("The OpenAI patient could not reply. Try again.") from error

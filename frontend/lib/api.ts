@@ -43,6 +43,7 @@ export type StudentScoreRecord = {
   actual_disease: string;
   score: number;
   diagnosis_matched: boolean;
+  difficulty: Difficulty;
 };
 
 type ScoreComponent = {
@@ -72,6 +73,7 @@ export type Turn = {
 type Observation = { observation: string; quote: string; turn_id: string };
 type ChecklistItem = { topic: string; question: string | null };
 type ParticipantRole = "student" | "doctor";
+export type Difficulty = "easy" | "medium" | "hard";
 
 type ConsultationFeedback = {
   topics_asked_about: { topic_name: string; student_question_turn_ids: string[] }[];
@@ -88,6 +90,7 @@ export type Session = {
   session_id: string;
   case_id: string;
   participant_role: ParticipantRole;
+  difficulty: Difficulty;
   status: "active" | "finished";
   language: "en" | "de";
   patient_name: string | null;
@@ -160,8 +163,8 @@ export const api = {
   diseases: (signal?: AbortSignal) => request<Disease[]>("/diseases", { signal }),
   createPatient: (input: CreatePatientInput) => post<ClinicalCase>("/cases", input),
   scores: (signal?: AbortSignal) => request<StudentScoreRecord[]>("/scores", { signal }),
-  start: (caseId: string, role: ParticipantRole = "student") =>
-    post<Session>("/sessions", { case_id: caseId, participant_role: role }),
+  start: (caseId: string, role: ParticipantRole = "student", difficulty: Difficulty = "medium") =>
+    post<Session>("/sessions", { case_id: caseId, participant_role: role, difficulty }),
   session: (id: string, signal?: AbortSignal) => request<Session>(sessionPath(id), { signal }),
   caseGuide: (id: string, signal?: AbortSignal) => request<CaseGuide>(sessionPath(id) + "/case-guide", { signal }),
   exchange: (id: string, clientTurnId: string, text: string) =>

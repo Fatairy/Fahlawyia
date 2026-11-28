@@ -11,7 +11,7 @@ from .catalog import seed_catalog
 from .debrief import build_consultation_feedback
 from .grading import grade_consultation
 from .models import (
-    CaseFile, CaseSummary, Communication, ConsultationFeedback, DiagnosisSubmission, Disease,
+    CaseFile, CaseSummary, Communication, ConsultationFeedback, DiagnosisSubmission, Difficulty, Disease,
     DoctorCaseSummary, NewTurn, ParticipantRole, RecordedTurn, ScoreBreakdown, ScoreEntry,
     Session, Symptom, Turn, TurnPair,
 )
@@ -58,6 +58,14 @@ class SessionStore:
                     """
                     ALTER TABLE sessions ADD COLUMN participant_role TEXT NOT NULL DEFAULT 'student'
                     CHECK (participant_role IN ('student', 'doctor'))
+                    """
+                )
+            if "difficulty" not in columns:
+                # Sessions before difficulty levels always answered directly.
+                connection.execute(
+                    """
+                    ALTER TABLE sessions ADD COLUMN difficulty TEXT NOT NULL DEFAULT 'easy'
+                    CHECK (difficulty IN ('easy', 'medium', 'hard'))
                     """
                 )
 
@@ -150,7 +158,10 @@ class SessionStore:
                 ).fetchall()
             return [Symptom.model_validate(dict(row)) for row in rows]
 
-    def create(self, case: CaseFile, participant_role: ParticipantRole, opening_text: str) -> Session:
+    def create(
+        self, case: CaseFile, participant_role: ParticipantRole, opening_text: str,
+        difficulty: Difficulty = "easy",
+    ) -> Session:
         session_id = str(uuid4())
         opening = RecordedTurn(
             turn_id=str(uuid4()),
@@ -168,10 +179,10 @@ class SessionStore:
                 raise UnknownCase()
             connection.execute(
                 """
-                INSERT INTO sessions (session_id, case_id, participant_role, created_at)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO sessions (session_id, case_id, participant_role, difficulty, created_at)
+                VALUES (?, ?, ?, ?, ?)
                 """,
-                (session_id, case.case_id, participant_role, opening.created_at),
+                (session_id, case.case_id, participant_role, difficulty, opening.created_at),
             )
             self._insert_turn(connection, session_id, opening)
             return self._read(connection, session_id)
@@ -347,7 +358,8 @@ class SessionStore:
         with self.connect() as connection:
             rows = connection.execute(
                 """
-                SELECT student_name, patient_name, guessed_disease, actual_disease, score, diagnosis_matched
+                SELECT student_name, patient_name, guessed_disease, actual_disease, score, diagnosis_matched,
+                       sessions.difficulty
                 FROM session_scores
                 JOIN sessions USING (session_id)
                 ORDER BY sessions.finished_at DESC, session_scores.session_id DESC
@@ -456,6 +468,7 @@ class SessionStore:
             session_id=row["session_id"],
             case_id=row["case_id"],
             participant_role=row["participant_role"],
+            difficulty=row["difficulty"],
             status="finished" if row["finished_at"] else "active",
             created_at=row["created_at"],
             finished_at=row["finished_at"],

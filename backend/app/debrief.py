@@ -1,6 +1,8 @@
 import logging
+import re
 from collections import defaultdict
 
+from .grading import OPEN_QUESTION
 from .llm import FeedbackModel
 from .models import (
     CaseFile,
@@ -12,6 +14,7 @@ from .models import (
     TopicAskedAbout,
     Turn,
 )
+from .patient import question_key
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +34,7 @@ def build_consultation_feedback(case: CaseFile, turns: list[RecordedTurn]) -> Co
                 lines = [fact.line, *fact.variants]
                 first_statement_by_fact[fact_id] = next((line for line in lines if line in turn.text), turn.text)
         if not communication.strength and "complaint" in turn.topics_asked_about:
-            if turn.text.lower().lstrip().startswith(("what ", "how ")):
+            if OPEN_QUESTION.match(question_key(turn.text)):
                 communication.strength = Observation(
                     observation="Your open question gave the patient room to describe the problem.",
                     quote=turn.text,
@@ -62,6 +65,21 @@ def build_consultation_feedback(case: CaseFile, turns: list[RecordedTurn]) -> Co
     )
 
 
+def quote_key(text: str) -> str:
+    """Compare quotes without failing on case, curly quotes, or spacing."""
+    text = text.casefold().replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
+    return " ".join(re.sub(r"[^\w' ]", " ", text).split())
+
+
+def verified_observation(item: Observation | None, student_quotes: dict[str, str]) -> Observation | None:
+    if item is None or not item.observation.strip() or not item.quote.strip():
+        return None
+    said = student_quotes.get(item.turn_id)
+    if said is None or not quote_key(item.quote) or quote_key(item.quote) not in quote_key(said):
+        return None
+    return item
+
+
 def coach_communication(
     transcript: list[Turn], feedback: ConsultationFeedback, model: FeedbackModel
 ) -> Communication | None:
@@ -72,20 +90,15 @@ def coach_communication(
     except Exception as error:
         logger.warning("VIP feedback model fallback (%s)", type(error).__name__)
         return None
-    if not isinstance(result, Communication) or not (result.strength or result.improvement):
+    if not isinstance(result, Communication):
         return None
 
-    for item in (result.strength, result.improvement):
-        if item is None:
-            continue
-        if (
-            not item.observation.strip()
-            or not item.quote.strip()
-            or item.quote not in student_quotes.get(item.turn_id, "")
-        ):
-            return None
-
+    # Keep each observation that cites a real student turn; fall back per item otherwise.
+    strength = verified_observation(result.strength, student_quotes)
+    improvement = verified_observation(result.improvement, student_quotes)
+    if strength is None and improvement is None:
+        return None
     return Communication(
-        strength=result.strength or feedback.communication_feedback.strength,
-        improvement=result.improvement or feedback.communication_feedback.improvement,
+        strength=strength or feedback.communication_feedback.strength,
+        improvement=improvement or feedback.communication_feedback.improvement,
     )

@@ -7,6 +7,7 @@ import { api, ApiError, readableError, type CaseGuide, type Session, type Turn }
 import { LiveConsultation, LiveTransportError, type ConsultationSubmission, type LiveStatus } from "../lib/live-consultation";
 import { createSpeechPlayer, prepareLiveAudio } from "../lib/live-speech";
 import { MAX_RECORDING_MS, playPatient, startRecording, stopPlayback, voiceInputSupported, type Recorder } from "../lib/voice";
+import { difficultyLabel } from "./difficulty";
 import { Transcript } from "./transcript";
 
 type TextSubmission = Extract<ConsultationSubmission, { kind: "text" }>;
@@ -329,6 +330,7 @@ export function Consultation({ id }: { id: string }) {
               {session.status === "active" && <span className="badge" role="status">
                 {liveStatus === "ready" ? "Live connected" : liveStatus === "fallback" ? "Standard connection" : "Connecting live…"}
               </span>}
+              <span className="badge">{difficultyLabel(session.difficulty)}</span>
               {speakingTurnId && <span className="badge primary">Patient speaking…</span>}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>

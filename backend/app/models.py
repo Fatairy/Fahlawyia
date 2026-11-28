@@ -5,6 +5,7 @@ from pydantic import AliasChoices, BaseModel, Field, StringConstraints, computed
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 RequestID = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
 ParticipantRole = Literal["student", "doctor"]
+Difficulty = Literal["easy", "medium", "hard"]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 DiseaseName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
 
@@ -116,6 +117,7 @@ class CaseGuide(BaseModel):
 class NewSession(BaseModel):
     case_id: str
     participant_role: ParticipantRole = "student"
+    difficulty: Difficulty = "medium"
 
 
 CaseTitle = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -157,7 +159,7 @@ class NewPatient(BaseModel):
 
 class PatientScenario(BaseModel):
     presenting_complaint: Text
-    facts: list[NewCaseFact] = Field(min_length=1, max_length=8)
+    facts: list[NewCaseFact] = Field(min_length=1, max_length=12)
 
 
 class DiagnosisSubmission(BaseModel):
@@ -199,6 +201,7 @@ class ScoreEntry(BaseModel):
     actual_disease: str
     score: ScorePoints
     diagnosis_matched: bool
+    difficulty: Difficulty = "easy"
 
 
 class NewTurn(BaseModel):
@@ -272,6 +275,7 @@ class Session(BaseModel):
     session_id: str
     case_id: str
     participant_role: ParticipantRole
+    difficulty: Difficulty = "easy"
     status: Literal["active", "finished"]
     created_at: str
     finished_at: str | None = None

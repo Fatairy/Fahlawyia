@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api, readableError, type Session } from "../lib/api";
+import { difficultyLabel } from "./difficulty";
 import { Transcript } from "./transcript";
 
 const labels: Record<string, string> = {
@@ -98,6 +99,7 @@ export function DebriefView({ id }: { id: string }) {
               )}
             </div>
 
+            <span className="badge">Difficulty: {difficultyLabel(session.difficulty)}</span>
             {session.diagnosis_matched !== null && (
               <span className={`badge ${session.diagnosis_matched ? "success" : "danger"}`}>
                 {score?.diagnosis_match_method === "typo" ? "Diagnosis accepted with a spelling correction"

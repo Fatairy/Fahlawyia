@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from .cases import build_patient_case, build_published_case, diagnosis_key
+from .cases import ScenarioUnavailable, build_patient_case, build_published_case, diagnosis_key
 from .debrief import coach_communication
 from .live import (
     MAX_SPEECH_BYTES, LiveTranscriptionUnavailable, Speech, pcm_wave, recording_limit,
@@ -206,7 +206,14 @@ def create_app(
                 scenario = scenario_model(body, [entry.symptom_name for entry in symptoms])
             except Exception as error:
                 logger.warning("VIP case setup model fallback (%s)", type(error).__name__)
-        case = build_patient_case(body, starter, scenario)
+        try:
+            case = build_patient_case(body, starter, scenario)
+        except ScenarioUnavailable as error:
+            logger.warning("VIP case setup rejected (%s)", error)
+            raise HTTPException(
+                status_code=503,
+                detail="The patient could not be generated. Try again, or choose a different disease.",
+            ) from error
         store.publish_case(workspace_id, case)
         return CaseSummary.model_validate(case.model_dump())
 
@@ -253,7 +260,7 @@ def create_app(
     def start_session(body: NewSession) -> Session:
         case = get_case(body.case_id, include_archived=False)
         opening = open_conversation(case, patient_model)
-        return with_case_identity(store.create(case, body.participant_role, opening), case)
+        return with_case_identity(store.create(case, body.participant_role, opening, body.difficulty), case)
 
     @api.get("/sessions/{session_id}", response_model=Session, response_model_by_alias=False)
     def read_session(session_id: str) -> Session:
@@ -286,7 +293,7 @@ def create_app(
             return existing
         session = store.get(session_id)
         case = get_case(session.case_id)
-        reply = answer_turn(case, body.text, session.turns, patient_model, question_router)
+        reply = answer_turn(case, body.text, session.turns, patient_model, question_router, session.difficulty)
         return store.append(session_id, body, reply, audio_sha256=audio_sha256)
 
     @api.post("/sessions/{session_id}/turns/text", response_model=TurnPair)

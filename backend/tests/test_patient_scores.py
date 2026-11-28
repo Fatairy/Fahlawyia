@@ -76,11 +76,11 @@ def test_patient_creation_scoring_retries_and_scoreboard(tmp_path):
         assert scores.json() == [
             {
                 "student_name": "Robin", "patient_name": "Alex Reed", "guessed_disease": "Asthma",
-                "actual_disease": "Hay fever", "score": 7, "diagnosis_matched": False,
+                "actual_disease": "Hay fever", "score": 7, "diagnosis_matched": False, "difficulty": "medium",
             },
             {
                 "student_name": "Jordan", "patient_name": "Alex Reed", "guessed_disease": "HAY   fever",
-                "actual_disease": "Hay fever", "score": 47, "diagnosis_matched": True,
+                "actual_disease": "Hay fever", "score": 47, "diagnosis_matched": True, "difficulty": "medium",
             },
         ]
 
@@ -127,6 +127,29 @@ def test_patient_case_uses_a_generated_scenario_without_exposing_its_answer(tmp_
         })
         assert targeted.json()["patient_turn"]["text"] == "Bright light makes it worse."
         assert client.post(route + "/finish", json={"student_name": "Taylor", "diagnosis": "migraine"}).json()["score"] == 100
+
+
+def failing_scenario(_patient: NewPatient, _symptoms: list[str]) -> PatientScenario:
+    raise TimeoutError
+
+
+def leaking_scenario(_patient: NewPatient, _symptoms: list[str]) -> PatientScenario:
+    return PatientScenario.model_validate({
+        "presenting_complaint": "I think I have a migraine.",
+        "facts": [{"topic": "Light", "detail": "Bright light makes it worse.", "terms": ["lights"]}],
+    })
+
+
+@pytest.mark.parametrize("scenario_model", [None, failing_scenario, leaking_scenario])
+def test_unusable_scenario_is_not_published(tmp_path, scenario_model):
+    with TestClient(create_app(tmp_path / "vip.sqlite3", scenario_model=scenario_model)) as client:
+        assert client.post("/doctor/workspace").status_code == 204
+        before = client.get("/cases").json()["cases"]
+        created = client.post("/cases", json={**PATIENT, "disease": "Migraine"})
+        assert created.status_code == 503
+        assert "could not be generated" in created.json()["detail"]
+        assert client.get("/cases").json()["cases"] == before
+        assert client.get("/doctor/cases").json()["cases"] == []
 
 
 @pytest.mark.parametrize(

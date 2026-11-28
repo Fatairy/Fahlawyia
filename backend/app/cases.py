@@ -2,8 +2,12 @@ import re
 from unicodedata import normalize as normalize_unicode
 from uuid import uuid4
 
-from .models import CaseFile, ChecklistItem, Fact, NewCase, NewCaseFact, NewPatient, PatientScenario
+from .models import CaseFile, ChecklistItem, Fact, NewCase, NewPatient, PatientScenario
 from .patient import normalize
+
+
+class ScenarioUnavailable(Exception):
+    """A generated patient has no usable scenario, so it must not be published."""
 
 
 def build_published_case(draft: NewCase) -> CaseFile:
@@ -97,23 +101,15 @@ def build_patient_case(
             profile=patient_profile,
         )).model_copy(update=profile)
 
-    if scenario is not None and patient.disease is not None:
-        answer_key = re.compile(r"(?<!\w)" + re.escape(diagnosis_key(patient.disease)) + r"(?!\w)")
-        visible_text = [scenario.presenting_complaint]
-        for fact in scenario.facts:
-            visible_text.extend((fact.topic, fact.detail))
-        if not any(answer_key.search(diagnosis_key(text)) for text in visible_text):
-            try:
-                return make_case(scenario)
-            except ValueError:
-                pass  # Fall back if the generated profile has duplicate or reserved topics.
-
-    if german:
-        return make_case(PatientScenario(
-            presenting_complaint="Ich wollte darüber sprechen, wie es mir geht.",
-            facts=[NewCaseFact(topic="Alter", detail=f"Ich bin {patient.age} Jahre alt.", terms=["wie alt"])],
-        ))
-    return make_case(PatientScenario(
-        presenting_complaint="I wanted to talk about how I've been feeling.",
-        facts=[NewCaseFact(topic="Age", detail=f"I'm {patient.age} years old.", terms=["how old"])],
-    ))
+    if scenario is None or patient.disease is None:
+        raise ScenarioUnavailable("No patient scenario was generated.")
+    answer_key = re.compile(r"(?<!\w)" + re.escape(diagnosis_key(patient.disease)) + r"(?!\w)")
+    visible_text = [scenario.presenting_complaint]
+    for fact in scenario.facts:
+        visible_text.extend((fact.topic, fact.detail))
+    if any(answer_key.search(diagnosis_key(text)) for text in visible_text):
+        raise ScenarioUnavailable("The generated scenario named the diagnosis.")
+    try:
+        return make_case(scenario)
+    except ValueError as error:
+        raise ScenarioUnavailable("The generated scenario has duplicate or reserved topics.") from error

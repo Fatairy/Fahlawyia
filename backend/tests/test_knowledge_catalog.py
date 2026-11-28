@@ -2,6 +2,7 @@ import sqlite3
 
 from fastapi.testclient import TestClient
 
+from backend.app.models import PatientScenario
 from backend.tests.support import create_test_app as create_app
 
 PATIENT = {"name": "Alex", "age": 30, "gender": "female", "profile": {
@@ -31,9 +32,16 @@ def test_catalog_preserves_all_snapshot_links_on_restart(tmp_path):
         assert not connection.execute("PRAGMA foreign_key_check").fetchall()
 
 
+def german_scenario(_patient, _symptoms):
+    return PatientScenario.model_validate({
+        "presenting_complaint": "Ich muss ständig niesen.",
+        "facts": [{"topic": "Auslöser", "detail": "Draußen wird es schlimmer.", "terms": ["draußen"]}],
+    })
+
+
 def test_case_uses_catalog_id_and_preserves_structured_profile(tmp_path):
     database = tmp_path / "vip.sqlite3"
-    with TestClient(create_app(database)) as client:
+    with TestClient(create_app(database, scenario_model=german_scenario)) as client:
         diseases = client.get("/diseases").json()
         disease = next(entry for entry in diseases if entry["disease_name"] == "hay fever")
         disease_id = disease["disease_id"]

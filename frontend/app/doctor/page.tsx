@@ -7,10 +7,12 @@ import {
   api,
   readableError,
   type Disease,
+  type Difficulty,
   type DoctorCase,
   type PatientVoiceProfile,
   type StudentScoreRecord,
 } from "../../lib/api";
+import { DifficultyPicker, difficultyLabel } from "../../components/difficulty";
 
 const PERSONALITIES = [
   ["shy", "Shy"],
@@ -78,6 +80,7 @@ export default function DoctorDashboardPage() {
   const [loadError, setLoadError] = useState("");
   const [reload, setReload] = useState(0);
   const [previewing, setPreviewing] = useState<string | null>(null);
+  const [previewDifficulty, setPreviewDifficulty] = useState<Difficulty>("medium");
   const [pendingRemoval, setPendingRemoval] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [rosterNotice, setRosterNotice] = useState("");
@@ -155,7 +158,7 @@ export default function DoctorDashboardPage() {
     setPreviewing(caseId);
     setError("");
     try {
-      const session = await api.start(caseId, "doctor");
+      const session = await api.start(caseId, "doctor", previewDifficulty);
       router.push("/consultation/" + session.session_id);
     } catch (cause) {
       setError(readableError(cause));
@@ -395,6 +398,7 @@ export default function DoctorDashboardPage() {
                     <th>Submitted Diagnosis</th>
                     <th>Actual Disease</th>
                     <th>Diagnosis Result</th>
+                    <th>Difficulty</th>
                     <th>Consultation Score</th>
                   </tr>
                 </thead>
@@ -410,6 +414,7 @@ export default function DoctorDashboardPage() {
                           {row.diagnosis_matched ? "Matched" : "Did not match"}
                         </span>
                       </td>
+                      <td>{difficultyLabel(row.difficulty)}</td>
                       <td>
                         <strong>{row.score} / 100</strong>
                       </td>
@@ -426,6 +431,13 @@ export default function DoctorDashboardPage() {
           <h2>Active Patient Roster ({patients.length})</h2>
           {rosterNotice && <p className="badge success" role="status">{rosterNotice}</p>}
           {rosterError && <p className="error" role="alert">{rosterError}</p>}
+          {patients.length > 0 && (
+            <div className="field">
+              <span className="note">Preview difficulty</span>
+              <DifficultyPicker value={previewDifficulty} onChange={setPreviewDifficulty}
+                disabled={previewing !== null} showHint={false} />
+            </div>
+          )}
           {loading ? <p role="status">Loading patients…</p> : loadError ? null : patients.length === 0 ? (
             <p className="note">No patients found.</p>
           ) : (

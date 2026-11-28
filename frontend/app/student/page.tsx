@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, readableError, type ClinicalCase } from "../../lib/api";
+import { DifficultyPicker } from "../../components/difficulty";
+import { api, readableError, type ClinicalCase, type Difficulty } from "../../lib/api";
 
 function initials(name: string): string {
   return name
@@ -21,6 +22,7 @@ export default function StudentPatientListPage() {
   const [actionError, setActionError] = useState("");
   const [starting, setStarting] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const [difficulty, setDifficulty] = useState<Difficulty>("medium");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -37,7 +39,7 @@ export default function StudentPatientListPage() {
     setStarting(caseId);
     setActionError("");
     try {
-      const session = await api.start(caseId, "student");
+      const session = await api.start(caseId, "student", difficulty);
       router.push("/consultation/" + session.session_id);
     } catch (error) {
       setActionError(readableError(error));
@@ -51,6 +53,11 @@ export default function StudentPatientListPage() {
         <Link className="back-link" href="/">← Home</Link>
         <h1>Available Patients</h1>
         <p>Select a patient from the waiting room to begin your history-taking consultation.</p>
+      </section>
+
+      <section className="panel difficulty-panel" aria-label="Choose difficulty">
+        <h2>Difficulty</h2>
+        <DifficultyPicker value={difficulty} onChange={setDifficulty} disabled={starting !== null} />
       </section>
 
       {!cases && !loadingError && <p role="status">Loading available patients…</p>}
