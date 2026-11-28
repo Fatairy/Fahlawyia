@@ -1,0 +1,25 @@
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id TEXT PRIMARY KEY,
+    case_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    finished_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS turns (
+    turn_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(session_id),
+    seq INTEGER NOT NULL CHECK (seq > 0),
+    role TEXT NOT NULL CHECK (role IN ('student', 'patient')),
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    client_turn_id TEXT,
+    topic_ids_json TEXT NOT NULL,
+    fact_ids_json TEXT NOT NULL,
+    UNIQUE (session_id, seq),
+    UNIQUE (session_id, client_turn_id, role)
+);
+
+CREATE TABLE IF NOT EXISTS debriefs (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(session_id),
+    payload_json TEXT NOT NULL
+);

@@ -1,0 +1,61 @@
+{
+  "case_id": "spring-sneezing-v1",
+  "title": "Sneezing that won’t quit",
+  "public_briefing": "Maya Chen, 26, visits a general practice because of repeated sneezing. Find out what has been happening.",
+  "opening_line": "Hi. I was hoping this would clear up on its own.",
+  "persona": "Maya is practical, dryly funny, and a little impatient.",
+  "voice_direction": "Use conversational English, with mild exasperation and understated dry humour.",
+  "facts": {
+    "nasal": {
+      "topic": "complaint",
+      "line": "My nose runs and I keep sneezing. I'm getting through the tissues.",
+      "aliases": ["what brings you in", "what brings you in today", "how can i help", "what symptoms have you noticed", "are you sneezing"]
+    },
+    "onset": {
+      "topic": "timing",
+      "line": "It started about three weeks ago.",
+      "aliases": ["when did it start", "when did this start", "when did you first notice it", "how long has this been going on", "how long have you had these symptoms"]
+    },
+    "park": {
+      "topic": "triggers",
+      "line": "Cycling through the park really sets it off.",
+      "aliases": ["what sets it off", "does it get worse in certain places", "does anything make it worse", "is there a place where it flares up", "is it worse outside", "where or when is it worse"]
+    },
+    "eyes": {
+      "topic": "eye_symptoms",
+      "line": "My eyes get itchy and watery too.",
+      "aliases": ["have your eyes been itchy or watery", "have you had itchy eyes", "do your eyes itch", "are your eyes watery", "any eye symptoms"]
+    },
+    "no_remedy": {
+      "topic": "remedies",
+      "line": "I haven't tried anything for it yet.",
+      "aliases": ["have you tried anything for it", "have you tried anything", "have you taken anything for it", "have you tried any medication"]
+    },
+    "no_fever": {
+      "topic": "fever",
+      "line": "I haven't had a fever.",
+      "aliases": ["any fever", "have you had a fever", "have you had any fever"]
+    },
+    "no_wheeze": {
+      "topic": "wheeze",
+      "line": "I haven't had any wheezing.",
+      "aliases": ["any wheezing", "have you been wheezing", "have you had any wheezing", "did you wheeze at all", "so you were wheezing right"]
+    },
+    "previous_spring": {
+      "topic": "previous_episodes",
+      "line": "Something similar happened last spring.",
+      "aliases": ["has this happened before", "have you had this before"]
+    },
+    "impact": {
+      "topic": "daily_impact",
+      "line": "I keep stopping to blow my nose on my ride to work.",
+      "aliases": ["how does it affect your day", "does it affect your daily life"]
+    }
+  },
+  "checklist": [
+    {"topic": "timing", "question": "When did it start?"},
+    {"topic": "triggers", "question": "Where or when is it worse?", "teaching_ref": ["mlp_hay_fever", "pollen"]},
+    {"topic": "remedies", "question": "Have you tried anything for it?"},
+    {"topic": "eye_symptoms", "question": "Have your eyes been itchy or watery?", "teaching_ref": ["mlp_hay_fever", "eye_symptoms"]}
+  ]
+}

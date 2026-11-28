@@ -1,0 +1,118 @@
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, StringConstraints
+
+Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+RequestID = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+TeachingReference = tuple[str, str]
+
+
+class CaseSummary(BaseModel):
+    case_id: str
+    title: str
+    public_briefing: str
+
+
+class CaseList(BaseModel):
+    cases: list[CaseSummary]
+
+
+class Fact(BaseModel):
+    topic: str
+    line: str
+    aliases: list[str]
+
+
+class ChecklistItem(BaseModel):
+    topic: str
+    question: str
+    teaching_ref: TeachingReference | None = None
+
+
+class CaseFile(CaseSummary):
+    opening_line: str
+    persona: str
+    voice_direction: str
+    facts: dict[str, Fact]
+    checklist: list[ChecklistItem]
+
+
+class SourceNote(BaseModel):
+    id: str
+    text: str
+
+
+class Source(BaseModel):
+    source_id: str
+    title: str
+    publisher: str
+    url: str
+    notes: list[SourceNote]
+
+
+class NewSession(BaseModel):
+    case_id: str
+
+
+class NewTurn(BaseModel):
+    client_turn_id: RequestID
+    text: Text
+
+
+class Turn(BaseModel):
+    turn_id: str
+    seq: int
+    role: Literal["student", "patient"]
+    text: str
+    created_at: str
+    client_turn_id: str | None = None
+
+
+class RecordedTurn(Turn):
+    topic_ids: list[str] = Field(default_factory=list)
+    fact_ids: list[str] = Field(default_factory=list)
+
+
+class TurnPair(BaseModel):
+    student_turn: Turn
+    patient_turn: Turn
+
+
+class Asked(BaseModel):
+    topic: str
+    student_turn_ids: list[str]
+
+
+class Elicited(BaseModel):
+    fact: str
+    patient_turn_ids: list[str]
+
+
+class Observation(BaseModel):
+    observation: str
+    quote: str
+    turn_id: str
+
+
+class Communication(BaseModel):
+    strength: Observation | None = None
+    improvement: Observation | None = None
+
+
+class Debrief(BaseModel):
+    asked: list[Asked]
+    elicited: list[Elicited]
+    missed: list[ChecklistItem]
+    communication: Communication
+
+
+class Session(BaseModel):
+    session_id: str
+    case_id: str
+    status: Literal["active", "finished"]
+    created_at: str
+    finished_at: str | None = None
+    turns: list[Turn]
+    debrief_status: Literal["not_started", "checklist"]
+    debrief: Debrief | None = None
+    sources: list[Source] = Field(default_factory=list)

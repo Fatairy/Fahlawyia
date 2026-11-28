@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.env
+.env.*
+!.env.example
+data/
+.data/
+*.sqlite3*
+.work/
+node_modules/
+.next/
+*.tsbuildinfo
+.DS_Store
