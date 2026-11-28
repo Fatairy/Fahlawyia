@@ -121,9 +121,13 @@ def select_issue(issues, query):
     raise ValueError("No open issue has that exact title. Check the title or use an issue number.")
 
 
+def owner_labels(issue):
+    return [label["name"] for label in issue.get("labels", []) if label["name"].casefold().startswith("owner: ")]
+
+
 def print_handoff(repository, issue, ready, details):
     owners = ", ".join(f"@{user['login']}" for user in issue.get("assignees", []))
-    labels = ", ".join(label["name"] for label in issue.get("labels", []) if label["name"].startswith("owner: "))
+    labels = ", ".join(owner_labels(issue))
     print(f"# {repository}#{issue['number']} · {issue['title']}\n")
     print(f"- Issue: {issue['html_url']}")
     print(f"- Owner role: {labels or 'Unspecified'}")
@@ -144,22 +148,30 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("issue", nargs="?", help="Open issue number or exact title")
-    selection.add_argument("--next", action="store_true", help="Earliest ready issue with file-template metadata")
+    selection.add_argument("--next", action="store_true", help="Earliest ready, unassigned issue")
+    parser.add_argument("--role", help="With --next, match an owner label, for example frontend")
+    parser.add_argument("--include-assigned", action="store_true", help="With --next, also consider assigned issues")
     parser.add_argument("--repo", help="GitHub owner/repo, defaulting to the current checkout")
     args = parser.parse_args(argv)
+    if not args.next and (args.role is not None or args.include_assigned):
+        parser.error("--role and --include-assigned apply to --next. Use the issue title or number to resume work.")
     try:
         repository = args.repo or gh_json("repo", "view", "--json", "nameWithOwner")["nameWithOwner"]
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
             raise ValueError("Use owner/repo for --repo.")
         issues = RepositoryIssues(repository)
         if args.next:
+            role = args.role.strip().casefold().removeprefix("owner:").strip() if args.role is not None else None
             for issue in issues.open():
-                if section(issue.get("body") or "", "File templates"):
-                    ready, details = issues.dependency_status(issue)
-                    if ready:
-                        print_handoff(repository, issue, ready, details)
-                        return 0
-            raise ValueError("No ready open issue has the workflow metadata. Check the issue backlog.")
+                if issue.get("assignees") and not args.include_assigned:
+                    continue
+                if role is not None and f"owner: {role}" not in {label.casefold() for label in owner_labels(issue)}:
+                    continue
+                ready, details = issues.dependency_status(issue)
+                if ready:
+                    print_handoff(repository, issue, ready, details)
+                    return 0
+            raise ValueError("No ready issue matches the selection. Use its title or number to resume an issue.")
         issue = select_issue(issues, args.issue)
         ready, details = issues.dependency_status(issue)
         print_handoff(repository, issue, ready, details)

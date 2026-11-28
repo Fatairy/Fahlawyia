@@ -1,0 +1,59 @@
+{
+  "session": {
+    "case_id": "spring-sneezing-v1"
+  },
+  "turns": [
+    {
+      "name": "broad opener",
+      "request": {
+        "client_turn_id": "27464702-a519-45e9-ac05-ebdc3b9ab873",
+        "text": "What brings you in?"
+      },
+      "reply_contains": ["sneez"],
+      "reply_omits": ["park", "three weeks", "watery"]
+    },
+    {
+      "name": "trigger paraphrase",
+      "request": {
+        "client_turn_id": "29f081bf-b7a0-423c-a164-72dbfd9e99d4",
+        "text": "What makes it worse?"
+      },
+      "reply_contains": ["park"],
+      "reply_omits": ["watery"]
+    },
+    {
+      "name": "combined timing and remedies",
+      "request": {
+        "client_turn_id": "6d2dfdee-6123-4af2-9ae9-95f744102fb3",
+        "text": "When did the sneezing start, and have you tried anything for it?"
+      },
+      "reply_contains": ["three weeks", "tried"],
+      "reply_omits": ["watery"]
+    }
+  ],
+  "negative_examples": {
+    "unknown_case": {
+      "case_id": "case-that-does-not-exist"
+    },
+    "blank_turn": {
+      "client_turn_id": "98499bd6-91fb-4348-b32d-0b306725024d",
+      "text": " "
+    },
+    "conflicting_retry": {
+      "client_turn_id": "29f081bf-b7a0-423c-a164-72dbfd9e99d4",
+      "text": "Any wheezing?"
+    },
+    "late_turn": {
+      "client_turn_id": "6a8290b4-5200-43c6-b35f-f0d2ec8251d2",
+      "text": "Any itchy or watery eyes?"
+    }
+  },
+  "expected_debrief": {
+    "mode": "checklist",
+    "asked_topics": ["complaint", "triggers", "timing", "remedies"],
+    "elicited_facts": ["nasal", "park", "onset", "no_remedy"],
+    "missed_topics": ["eye_symptoms"],
+    "trigger_fact": "park",
+    "trigger_evidence_turn_index": 1
+  }
+}

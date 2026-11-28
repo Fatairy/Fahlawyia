@@ -21,6 +21,7 @@ class Fact(BaseModel):
     topic: str
     line: str
     aliases: list[str]
+    variants: list[str] = Field(default_factory=list)
 
 
 class ChecklistItem(BaseModel):
@@ -86,6 +87,7 @@ class Asked(BaseModel):
 class Elicited(BaseModel):
     fact: str
     patient_turn_ids: list[str]
+    display_text: str | None = None
 
 
 class Observation(BaseModel):
@@ -113,6 +115,6 @@ class Session(BaseModel):
     created_at: str
     finished_at: str | None = None
     turns: list[Turn]
-    debrief_status: Literal["not_started", "checklist"]
+    debrief_status: Literal["not_started", "checklist", "ready"]
     debrief: Debrief | None = None
     sources: list[Source] = Field(default_factory=list)

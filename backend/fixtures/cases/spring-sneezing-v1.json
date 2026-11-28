@@ -9,27 +9,32 @@
     "nasal": {
       "topic": "complaint",
       "line": "My nose runs and I keep sneezing. I'm getting through the tissues.",
-      "aliases": ["what brings you in", "what brings you in today", "how can i help", "what symptoms have you noticed", "are you sneezing"]
+      "variants": ["The sneezing won't let up and my nose keeps running."],
+      "aliases": ["what brings you in", "what brings you in today", "how can i help", "what symptoms have you noticed", "are you sneezing", "what are you here for", "what seems to be the problem", "what's been going on"]
     },
     "onset": {
       "topic": "timing",
       "line": "It started about three weeks ago.",
-      "aliases": ["when did it start", "when did this start", "when did you first notice it", "how long has this been going on", "how long have you had these symptoms"]
+      "variants": ["It's been going on for about three weeks."],
+      "aliases": ["when did it start", "when did this start", "when did you first notice it", "how long has this been going on", "how long have you had these symptoms", "when did the sneezing start", "when did your symptoms start", "when did the symptoms start", "how long have you been sneezing"]
     },
     "park": {
       "topic": "triggers",
       "line": "Cycling through the park really sets it off.",
-      "aliases": ["what sets it off", "does it get worse in certain places", "does anything make it worse", "is there a place where it flares up", "is it worse outside", "where or when is it worse"]
+      "variants": ["It's much worse when I cycle through the park."],
+      "aliases": ["what sets it off", "does it get worse in certain places", "does anything make it worse", "is there a place where it flares up", "is it worse outside", "where or when is it worse", "what makes it worse", "does it get worse outside", "is it worse in certain places", "when does it get worse", "does being outdoors make it worse"]
     },
     "eyes": {
       "topic": "eye_symptoms",
       "line": "My eyes get itchy and watery too.",
-      "aliases": ["have your eyes been itchy or watery", "have you had itchy eyes", "do your eyes itch", "are your eyes watery", "any eye symptoms"]
+      "variants": ["My eyes itch and water as well."],
+      "aliases": ["have your eyes been itchy or watery", "have you had itchy eyes", "do your eyes itch", "are your eyes watery", "any eye symptoms", "are your eyes itchy or watery", "have you noticed any itchy or watery eyes", "do your eyes get itchy", "have your eyes been watering"]
     },
     "no_remedy": {
       "topic": "remedies",
       "line": "I haven't tried anything for it yet.",
-      "aliases": ["have you tried anything for it", "have you tried anything", "have you taken anything for it", "have you tried any medication"]
+      "variants": ["No, I haven't tried anything for it."],
+      "aliases": ["have you tried anything for it", "have you tried anything", "have you taken anything for it", "have you tried any medication", "have you taken anything for the symptoms", "have you tried anything to help", "have you tried any treatment"]
     },
     "no_fever": {
       "topic": "fever",

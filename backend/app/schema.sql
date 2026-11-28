@@ -23,3 +23,8 @@ CREATE TABLE IF NOT EXISTS debriefs (
     session_id TEXT PRIMARY KEY REFERENCES sessions(session_id),
     payload_json TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS model_feedback (
+    session_id TEXT PRIMARY KEY REFERENCES debriefs(session_id),
+    communication_json TEXT NOT NULL
+);

@@ -1,12 +1,17 @@
+import logging
 import re
 from dataclasses import dataclass
 
-from .models import CaseFile
+from .llm import PatientModel
+from .models import CaseFile, Turn
 
-# Prefer a complete question match so isolated keywords cannot disclose facts.
+logger = logging.getLogger(__name__)
+
+# Complete question matches keep isolated keywords from disclosing facts.
 CLARIFICATION = "Which bit do you mean?"
 UNCERTAINTY = "I'm not sure."
 SOCIAL_REPLY = "Hi. Go ahead."
+POLITE_LEAD_IN = re.compile(r"^(?:please )?(?:(?:could|can|would) you tell me )?")
 
 
 @dataclass(frozen=True)
@@ -21,25 +26,37 @@ def normalize(text: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9' ]", " ", text).split())
 
 
-def answer_turn(case: CaseFile, text: str) -> PatientReply:
+def question_key(text: str) -> str:
+    return POLITE_LEAD_IN.sub("", normalize(text)).removesuffix(" please")
+
+
+def answer_turn(
+    case: CaseFile,
+    text: str,
+    recent_turns: list[Turn],
+    patient_model: PatientModel | None = None,
+) -> PatientReply:
     aliases = {
         normalize(alias): fact_id
         for fact_id, fact in case.facts.items()
         for alias in fact.aliases
     }
-    question = normalize(text)
+    question = question_key(text)
     fact_ids = [aliases[question]] if question in aliases else []
     if not fact_ids:
         clauses = re.split(r"\?\s+|,?\s+and\s+", text.strip(), flags=re.IGNORECASE)
-        matches = [aliases.get(normalize(clause)) for clause in clauses]
-        if len(matches) == 2 and matches[0] and matches[1]:
-            fact_ids = list(dict.fromkeys([matches[0], matches[1]]))
+        if len(clauses) == 2:
+            first, second = (aliases.get(question_key(clause)) for clause in clauses)
+            if first and second:
+                fact_ids = list(dict.fromkeys([first, second]))
 
     if fact_ids:
-        facts = [case.facts[fact_id] for fact_id in fact_ids]
+        facts = {fact_id: case.facts[fact_id] for fact_id in fact_ids}
+        allowed = {fact_id: [fact.line, *fact.variants] for fact_id, fact in facts.items()}
+        choices = select_variants(case, text, recent_turns, allowed, patient_model)
         return PatientReply(
-            text=" ".join(fact.line for fact in facts),
-            topic_ids=list(dict.fromkeys(fact.topic for fact in facts)),
+            text=" ".join(lines[choices.get(fact_id, 0)] for fact_id, lines in allowed.items()),
+            topic_ids=list(dict.fromkeys(fact.topic for fact in facts.values())),
             fact_ids=fact_ids,
         )
 
@@ -50,3 +67,29 @@ def answer_turn(case: CaseFile, text: str) -> PatientReply:
     if text.rstrip().endswith("?"):
         return PatientReply(UNCERTAINTY, [], [])
     return PatientReply(CLARIFICATION, [], [])
+
+
+def select_variants(
+    case: CaseFile,
+    text: str,
+    recent_turns: list[Turn],
+    allowed: dict[str, list[str]],
+    model: PatientModel | None,
+) -> dict[str, int]:
+    if model is None:
+        return {}
+    try:
+        choices = model(
+            case.persona, recent_turns, text, {fact_id: lines.copy() for fact_id, lines in allowed.items()}
+        )
+    except Exception as error:
+        logger.warning("VIP patient model fallback (%s)", type(error).__name__)
+        return {}
+    if not isinstance(choices, dict) or choices.keys() != allowed.keys():
+        return {}
+    if any(
+        type(index) is not int or not 0 <= index < len(allowed[fact_id])
+        for fact_id, index in choices.items()
+    ):
+        return {}
+    return choices
