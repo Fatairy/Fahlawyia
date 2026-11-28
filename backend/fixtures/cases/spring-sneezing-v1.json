@@ -2,6 +2,8 @@
   "case_id": "spring-sneezing-v1",
   "title": "Sneezing that won’t quit",
   "public_briefing": "Maya Chen, 26, visits a general practice because of repeated sneezing. Find out what has been happening.",
+  "disease": "Hay fever",
+  "name": "Maya Chen",
   "opening_line": "Hi. I was hoping this would clear up on its own.",
   "persona": "Maya is practical, dryly funny, and a little impatient.",
   "voice_direction": "Use conversational English, with mild exasperation and understated dry humour.",

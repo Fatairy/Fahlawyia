@@ -7,7 +7,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .debrief import build_debrief
-from .models import CaseFile, CaseSummary, Communication, Debrief, NewTurn, ParticipantRole, RecordedTurn, Session, Turn, TurnPair
+from .models import CaseFile, CaseSummary, Communication, Debrief, NewTurn, ParticipantRole, RecordedTurn, ScoreEntry, Session, Turn, TurnPair
 from .patient import PatientReply
 
 
@@ -153,10 +153,19 @@ class SessionStore:
             self._insert_turn(connection, session_id, patient)
             return TurnPair(student_turn=student, patient_turn=patient)
 
-    def finish(self, session_id: str, case: CaseFile) -> tuple[Session, bool]:
+    def finish(self, session_id: str, case: CaseFile, score: ScoreEntry | None = None) -> tuple[Session, bool]:
         with self.connect(write=True) as connection:
             session = self._session_row(connection, session_id)
             if session["finished_at"]:
+                if score is not None:
+                    saved = connection.execute(
+                        "SELECT student_name, guessed_disease FROM session_scores WHERE session_id = ?",
+                        (session_id,),
+                    ).fetchone()
+                    if saved is None or (saved["student_name"], saved["guessed_disease"]) != (
+                        score.student_name, score.guessed_disease,
+                    ):
+                        raise SessionConflict("This session has already finished. Its diagnosis cannot be changed.")
                 return self._read(connection, session_id), False
             turns = self._turns(connection, session_id)
             if len(turns) < 3:
@@ -166,11 +175,33 @@ class SessionStore:
                 "INSERT INTO debriefs (session_id, payload_json) VALUES (?, ?)",
                 (session_id, debrief.model_dump_json()),
             )
+            if score is not None:
+                connection.execute(
+                    """
+                    INSERT INTO session_scores (
+                        session_id, student_name, patient_name, guessed_disease, actual_disease, score
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (session_id, score.student_name, score.patient_name, score.guessed_disease,
+                     score.actual_disease, score.score),
+                )
             connection.execute(
                 "UPDATE sessions SET finished_at = ? WHERE session_id = ?",
                 (now(), session_id),
             )
             return self._read(connection, session_id), True
+
+    def scores(self) -> list[ScoreEntry]:
+        with self.connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT student_name, patient_name, guessed_disease, actual_disease, score
+                FROM session_scores
+                JOIN sessions USING (session_id)
+                ORDER BY sessions.finished_at DESC, session_scores.session_id DESC
+                """
+            ).fetchall()
+            return [ScoreEntry.model_validate(dict(row)) for row in rows]
 
     def save_model_feedback(self, session_id: str, communication: Communication) -> Session:
         with self.connect(write=True) as connection:
@@ -248,9 +279,10 @@ class SessionStore:
         row = self._session_row(connection, session_id)
         persisted = connection.execute(
             """
-            SELECT debriefs.payload_json, model_feedback.communication_json
+            SELECT debriefs.payload_json, model_feedback.communication_json, session_scores.score
             FROM debriefs
             LEFT JOIN model_feedback USING (session_id)
+            LEFT JOIN session_scores USING (session_id)
             WHERE debriefs.session_id = ?
             """,
             (session_id,),
@@ -260,6 +292,7 @@ class SessionStore:
         if debrief is not None and persisted["communication_json"] is not None:
             debrief.communication = Communication.model_validate_json(persisted["communication_json"])
             debrief_status = "ready"
+        score = persisted["score"] if persisted else None
         return Session(
             session_id=row["session_id"],
             case_id=row["case_id"],
@@ -270,6 +303,8 @@ class SessionStore:
             turns=self._turns(connection, session_id),
             debrief_status=debrief_status,
             debrief=debrief,
+            score=score,
+            diagnosis_matched=(score == 100) if score is not None else None,
         )
 
 

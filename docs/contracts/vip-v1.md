@@ -2,7 +2,7 @@
 
 The browser calls Next.js at `/api/…`. Next strips `/api` and forwards to FastAPI at `VIP_API_URL`, which defaults to `http://127.0.0.1:8000`. Direct FastAPI calls use the paths below without that prefix.
 
-[Turn pair fixture](../../contracts/vip-v1/turn-pair.json) · [Finished session fixture](../../contracts/vip-v1/session.json) · [Frontend integration guide](frontend-integration.md) · [Live text endpoint examples](../endpoint-testing.md)
+[Turn pair fixture](../../contracts/vip-v1/turn-pair.json) · [Finished session fixture](../../contracts/vip-v1/session.json) · [Frontend integration guide](frontend-integration.md) · [Live text endpoint examples](../endpoint-testing.md) · [Patient creation and scoring API](../patient-scoring-api.md)
 
 ## Existing text API
 

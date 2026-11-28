@@ -7,12 +7,13 @@ from collections.abc import Callable
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from .models import Communication, Debrief, Turn
+from .models import Communication, Debrief, NewPatient, PatientScenario, Turn
 
 logger = logging.getLogger(__name__)
 
 type PatientModel = Callable[[str, list[Turn], str, dict[str, list[str]]], dict[str, int] | None]
 type FeedbackModel = Callable[[list[Turn], Debrief], Communication | None]
+type ScenarioModel = Callable[[NewPatient], PatientScenario | None]
 
 PATIENT_INSTRUCTIONS = """Choose which supplied lines the fictional patient says.
 Use the persona and recent dialogue to choose a natural, consistent line for each
@@ -27,6 +28,13 @@ when an observation lacks evidence. Each observation must quote an exact
 substring of a student turn and cite that turn ID. Discuss observable
 communication only. The supplied coverage is fixed. Leave clinical diagnosis,
 treatment, and scoring to the application."""
+
+SCENARIO_INSTRUCTIONS = """Draft facts for a fictional history-taking exercise
+using the given condition, age, and gender as data. Use a short everyday
+presenting complaint and a few distinct private history facts the patient can
+speak in the first person. Supply topics and related words a learner might
+ask about. Keep the diagnosis label out of the complaint, topics and facts.
+Keep the case plausible for the given age. Leave treatment advice out."""
 
 
 class VariantChoice(BaseModel):
@@ -109,3 +117,15 @@ def load_feedback_model() -> FeedbackModel | None:
         })
 
     return coach
+
+
+def load_scenario_model() -> ScenarioModel | None:
+    model = os.getenv("VIP_PATIENT_MODEL", "").strip()
+    if not model:
+        return None
+    parse = response_parser(model, 8.0, "case setup", PatientScenario)
+
+    def draft(patient: NewPatient) -> PatientScenario | None:
+        return parse(SCENARIO_INSTRUCTIONS, patient.model_dump(exclude={"name"}))
+
+    return draft
