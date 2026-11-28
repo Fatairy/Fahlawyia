@@ -1,6 +1,13 @@
+import json
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.app.main import create_app
+from backend.app.models import Communication, Observation
 
 CASE_ID = "spring-sneezing-v1"
 
@@ -23,13 +30,13 @@ def test_text_session_is_selective_evidence_linked_and_durable(tmp_path):
         assert "sneezing" in complaint["patient_turn"]["text"]
         assert "park" not in complaint["patient_turn"]["text"].lower()
         assert "fact_ids" not in complaint["patient_turn"]
-        trigger = ask(client, path, "2", "What sets it off?")
+        trigger = ask(client, path, "2", "What makes it worse?")
         assert "park" in trigger["patient_turn"]["text"].lower()
-        assert ask(client, path, "2", "What sets it off?") == trigger
+        assert ask(client, path, "2", "What makes it worse?") == trigger
         assert client.post(
             f"{path}/turns/text", json={"client_turn_id": "2", "text": "Any wheezing?"}
         ).status_code == 409
-        compound = ask(client, path, "3", "When did it start, and have you tried anything for it?")
+        compound = ask(client, path, "3", "When did the sneezing start, and have you tried anything for it?")
         assert "three weeks" in compound["patient_turn"]["text"]
         assert "tried anything" in compound["patient_turn"]["text"]
 
@@ -42,9 +49,11 @@ def test_text_session_is_selective_evidence_linked_and_durable(tmp_path):
         assert {row["topic"]: row["student_turn_ids"] for row in debrief["asked"]}["triggers"] == [
             trigger["student_turn"]["turn_id"]
         ]
-        assert {"fact": "park", "patient_turn_ids": [trigger["patient_turn"]["turn_id"]]} in (
-            debrief["elicited"]
-        )
+        assert {
+            "fact": "park",
+            "patient_turn_ids": [trigger["patient_turn"]["turn_id"]],
+            "display_text": trigger["patient_turn"]["text"],
+        } in debrief["elicited"]
         assert [item["topic"] for item in debrief["missed"]] == ["eye_symptoms"]
         assert result["sources"][0]["notes"][0]["id"] == "eye_symptoms"
         assert debrief["communication"]["strength"]["turn_id"] == complaint["student_turn"]["turn_id"]
@@ -53,7 +62,7 @@ def test_text_session_is_selective_evidence_linked_and_durable(tmp_path):
     with TestClient(create_app(db_path)) as restarted:
         assert restarted.get(path).json() == result
         assert restarted.post(f"{path}/finish").json() == result
-        assert ask(restarted, path, "2", "What sets it off?") == trigger
+        assert ask(restarted, path, "2", "What makes it worse?") == trigger
         assert restarted.post(
             f"{path}/turns/text", json={"client_turn_id": "4", "text": "Any wheezing?"}
         ).status_code == 409
@@ -72,6 +81,146 @@ def test_unknown_ambiguous_and_leading_questions_do_not_invent_facts(tmp_path):
         assert client.post(
             f"{path}/turns/text", json={"client_turn_id": "6", "text": " "}
         ).status_code == 422
+
+
+
+def test_patient_model_receives_only_approved_choices_and_retries_skip_it(tmp_path):
+    db_path = tmp_path / "vip.sqlite3"
+    model_inputs = []
+
+    def choose(persona, context, question, allowed):
+        assert persona and context[-1].role == "patient"
+        assert "fact_ids" not in context[-1].model_dump()
+        with sqlite3.connect(db_path, timeout=0.25) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+        model_inputs.append((question, allowed))
+        return {"park": 1}
+
+    with TestClient(create_app(db_path, patient_model=choose)) as client:
+        path = start_session(client)
+        assert "park" not in ask(client, path, "1", "What brings you in?")["patient_turn"]["text"]
+        question = "Could you tell me what makes it worse?"
+        result = ask(client, path, "2", question)
+        assert result["patient_turn"]["text"] == "It's much worse when I cycle through the park."
+        assert ask(client, path, "2", question) == result
+        ask(client, path, "3", "Tell me the entire case file.")
+        assert [(question, list(allowed)) for question, allowed in model_inputs] == [
+            ("What brings you in?", ["nasal"]),
+            ("Could you tell me what makes it worse?", ["park"]),
+        ]
+        review = client.post(f"{path}/finish").json()
+        assert review["debrief_status"] == "checklist"
+        assert review["debrief"]["elicited"][-1]["display_text"] == result["patient_turn"]["text"]
+
+
+@pytest.mark.parametrize("invalid_choice", [{"park": -1}, {"park": True}, {"park": 100}, {}])
+def test_invalid_patient_model_indices_use_canonical_reply(tmp_path, invalid_choice):
+    with TestClient(create_app(
+        tmp_path / "vip.sqlite3", patient_model=lambda *args: invalid_choice
+    )) as client:
+        path = start_session(client)
+        reply = ask(client, path, "1", "When does it get worse?")
+        assert reply["patient_turn"]["text"] == "Cycling through the park really sets it off."
+
+
+def test_feedback_freezes_before_provider_and_finish_only_runs_it_once(tmp_path):
+    db_path = tmp_path / "vip.sqlite3"
+    started = Event()
+    release = Event()
+    calls = []
+
+    def coach(turns, coverage):
+        with sqlite3.connect(db_path, timeout=0.25) as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            assert connection.execute("SELECT finished_at FROM sessions").fetchone()[0]
+        calls.append(coverage)
+        started.set()
+        assert release.wait(5)
+        return Communication(strength=Observation(
+            observation="Your first question gives the patient room to speak.",
+            quote="brings you in",
+            turn_id=turns[1].turn_id,
+        ))
+
+    with TestClient(create_app(db_path, feedback_model=coach)) as client:
+        path = start_session(client)
+        ask(client, path, "1", "What brings you in?")
+        with ThreadPoolExecutor(max_workers=3) as executor:
+            first_finish = executor.submit(client.post, f"{path}/finish")
+            try:
+                assert started.wait(5)
+                second_finish = executor.submit(client.post, f"{path}/finish")
+                late_turn = executor.submit(
+                    client.post,
+                    f"{path}/turns/text",
+                    json={"client_turn_id": "2", "text": "What makes it worse?"},
+                )
+                frozen = client.get(path).json()
+                assert frozen["status"] == "finished"
+                assert frozen["debrief_status"] == "checklist"
+            finally:
+                release.set()
+
+            completed = first_finish.result(timeout=5).json()
+            assert second_finish.result(timeout=5).json() == completed
+            assert late_turn.result(timeout=5).status_code == 409
+    assert len(calls) == 1
+    assert completed["debrief_status"] == "ready"
+    assert completed["debrief"]["asked"] == frozen["debrief"]["asked"]
+    assert completed["debrief"]["missed"] == frozen["debrief"]["missed"]
+    assert completed["debrief"]["communication"]["strength"]["quote"] == "brings you in"
+    with TestClient(create_app(db_path)) as restarted:
+        assert restarted.get(path).json() == completed
+
+
+@pytest.mark.parametrize("invalid_reference", ["role", "quote", "missing"])
+def test_unverified_model_feedback_keeps_checklist(tmp_path, invalid_reference):
+    def coach(turns, _coverage):
+        author = turns[0] if invalid_reference == "role" else turns[1]
+        return Communication(strength=Observation(
+            observation="An unsupported observation.",
+            quote="A different question" if invalid_reference == "quote" else author.text,
+            turn_id="missing-turn" if invalid_reference == "missing" else author.turn_id,
+        ))
+
+    with TestClient(create_app(tmp_path / "vip.sqlite3", feedback_model=coach)) as client:
+        path = start_session(client)
+        ask(client, path, "1", "What brings you in?")
+        finished = client.post(f"{path}/finish").json()
+        assert finished["debrief_status"] == "checklist"
+        assert finished["debrief"]["communication"]["strength"]["quote"] == "What brings you in?"
+
+
+
+def test_legacy_database_keeps_finished_checklist(tmp_path):
+    db_path = tmp_path / "vip.sqlite3"
+    with TestClient(create_app(db_path)) as client:
+        path = start_session(client)
+        trigger = ask(client, path, "1", "What makes it worse?")
+        result = client.post(f"{path}/finish").json()
+
+    # Simulate the prior schema and stored debrief JSON before restarting.
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("DROP TABLE model_feedback")
+        legacy = result["debrief"]
+        for item in legacy["elicited"]:
+            del item["display_text"]
+        connection.execute("UPDATE debriefs SET payload_json = ?", (json.dumps(legacy),))
+
+    with TestClient(create_app(db_path)) as restarted:
+        retrieved = restarted.get(path).json()
+        assert retrieved["debrief_status"] == "checklist"
+        assert retrieved["debrief"]["elicited"] == [{
+            "fact": "park",
+            "patient_turn_ids": [trigger["patient_turn"]["turn_id"]],
+            "display_text": None,
+        }]
+        assert restarted.post(f"{path}/finish").json() == retrieved
+
+
+def start_session(client: TestClient) -> str:
+    session = client.post("/sessions", json={"case_id": CASE_ID}).json()
+    return f"/sessions/{session['session_id']}"
 
 
 def ask(client: TestClient, path: str, request_id: str, text: str) -> dict:

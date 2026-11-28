@@ -12,9 +12,10 @@ From the repository root, load the issue by its exact title or number. The comma
 uv run --locked python scripts/issue_context.py "VIP 01 · Freeze the frontend and backend API contract"
 uv run --locked python scripts/issue_context.py 1
 uv run --locked python scripts/issue_context.py --next
+uv run --locked python scripts/issue_context.py --next --role frontend
 ```
 
-Use `--repo Fatairy/Fahlawyia` when you need to identify the remote explicitly. With `--next`, the command chooses the lowest-numbered open issue with valid dependency metadata and a `File templates` section. Select a named issue when team priorities differ. If a predecessor is still open, inaccessible, or closed as not planned, the named lookup prints the handoff as blocked and exits with status 2. For duplicate titles, use the issue number.
+Use `--repo Fatairy/Fahlawyia` when you need to identify the remote explicitly. With `--next`, the command chooses the lowest-numbered unassigned open issue whose prerequisites are complete and whose body includes a `File templates` section. Use `--role frontend` to match the `owner: frontend` GitHub label. Owner labels identify delivery workstreams. Each issue still follows the four-role handoff. Add `--include-assigned` to deliberately consider already claimed issues. Look up an exact title or number when resuming an assigned issue or when team priorities differ. If a predecessor is still open, inaccessible, or closed as not planned, the named lookup prints the handoff as blocked and exits with status 2. For duplicate titles, use the issue number.
 
 Give the issue handoff to a teammate or paste this starting prompt into any agent. Replace the bracketed text.
 
@@ -29,7 +30,7 @@ issue is blocked, report the prerequisite and wait. Leave the merge decision
 with the repository maintainers.
 ```
 
-If the CLI is unavailable, open the issue in GitHub or fetch its full body through a connected GitHub tool. Include its number and URL, assignees, and current dependency states when passing the text to the next role. To pick the earliest ready issue manually, inspect open issues by ascending issue number and apply the same dependency checks.
+If the CLI is unavailable, open the issue in GitHub or fetch its full body through a connected GitHub tool. Include its number and URL, assignees, and current dependency states when passing the text to the next role. To pick the earliest ready issue manually, inspect unassigned open issues by ascending issue number and apply the same owner and dependency checks.
 
 ## Write an issue handoff
 
@@ -60,7 +61,7 @@ Use the [pull request template](../../.github/pull_request_template.md) as the s
 
 ## Resume with a different agent or teammate
 
-1. Update the shared record with the active role, issue or pull request, branch and latest commit, and the acceptance checks still open. If work is uncommitted, include the working directory and a brief summary of the diff or share the patch with the next person.
+1. Update the shared record with the active role, issue or pull request, branch and latest commit, and the acceptance checks still open. If work is uncommitted, include the working directory and a brief summary of the diff or share the patch with the next person. The next agent loads that issue by number or exact title to pick up the same assignment.
 2. Give the next agent or teammate the role guide, the relevant build-plan section, the shared record, and the latest test results. Ask them to inspect the named commit and current diff before resuming the open check.
 3. Append the new evidence and next action to the same record. If the commit or acceptance checks change, record the change and rerun affected checks.
 

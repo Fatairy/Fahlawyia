@@ -1,19 +1,30 @@
 import os
+from _thread import LockType
 from contextlib import asynccontextmanager
 from pathlib import Path
+from threading import Lock
+from weakref import WeakValueDictionary
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import TypeAdapter
 
+from .debrief import coach_communication
+from .llm import FeedbackModel, PatientModel, load_feedback_model, load_patient_model
 from .models import CaseFile, CaseList, CaseSummary, NewSession, NewTurn, Session, Source, TurnPair
+from .patient import answer_turn
 from .storage import SessionConflict, SessionStore, UnknownSession
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 FIXTURES_DIR = BACKEND_DIR / "fixtures"
 
 
-def create_app(db_path: Path | None = None) -> FastAPI:
+def create_app(
+    db_path: Path | None = None,
+    *,
+    patient_model: PatientModel | None = None,
+    feedback_model: FeedbackModel | None = None,
+) -> FastAPI:
     if db_path is None:
         db_path = Path(os.environ.get("VIP_DB_PATH", BACKEND_DIR / ".data" / "vip.sqlite3"))
     store = SessionStore(db_path)
@@ -37,6 +48,18 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         yield
 
     api = FastAPI(title="VIP", lifespan=lifespan)
+    # Serialize model input and writes per session without holding a SQLite transaction.
+    session_locks: WeakValueDictionary[str, LockType] = WeakValueDictionary()
+    locks_guard = Lock()
+
+    def session_lock(session_id: str) -> LockType:
+        with locks_guard:
+            existing = session_locks.get(session_id)
+            if existing is not None:
+                return existing
+            lock = Lock()
+            session_locks[session_id] = lock
+            return lock
 
     def with_sources(session: Session) -> Session:
         if session.debrief is None:
@@ -76,13 +99,24 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
     @api.post("/sessions/{session_id}/turns/text", response_model=TurnPair)
     def add_turn(session_id: str, body: NewTurn) -> TurnPair:
-        return store.append(session_id, case, body)
+        with session_lock(session_id):
+            context = store.prepare_turn(session_id, body)
+            if isinstance(context, TurnPair):
+                return context
+            reply = answer_turn(case, body.text, context, patient_model)
+            return store.append(session_id, body, reply)
 
     @api.post("/sessions/{session_id}/finish", response_model=Session)
     def finish_session(session_id: str) -> Session:
-        return with_sources(store.finish(session_id, case))
+        with session_lock(session_id):
+            session, newly_finished = store.finish(session_id, case)
+            if newly_finished and session.debrief is not None and feedback_model is not None:
+                communication = coach_communication(session.turns, session.debrief, feedback_model)
+                if communication is not None:
+                    session = store.save_model_feedback(session_id, communication)
+            return with_sources(session)
 
     return api
 
 
-app = create_app()
+app = create_app(patient_model=load_patient_model(), feedback_model=load_feedback_model())

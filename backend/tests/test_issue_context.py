@@ -11,7 +11,7 @@ def issue(number, title, dependencies="None", state="open", **details):
         "state": state,
         "body": f"## Dependencies\n\n{dependencies}\n\n## File templates\n\n- app.py — stub",
         "html_url": f"https://github.com/sample/vip/issues/{number}",
-        "assignees": [{"login": "owner"}],
+        "assignees": [],
         **details,
     }
 
@@ -39,7 +39,7 @@ def fake_github(monkeypatch, pages, single_issues=None, native=None):
 def test_exact_title_reads_all_pages_and_ignores_pull_requests(monkeypatch, capsys):
     fake_github(
         monkeypatch,
-        [[issue(1, "Wire voice playback", pull_request={})], [issue(4, "Wire voice")]],
+        [[issue(1, "Wire voice playback", pull_request={})], [issue(4, "Wire voice", assignees=[{"login": "owner"}])]],
     )
 
     assert issue_context.main(["Wire voice"]) == 0
@@ -78,6 +78,36 @@ def test_next_picks_lowest_ready_issue_with_file_templates(monkeypatch, capsys):
 
     assert issue_context.main(["--next"]) == 0
     assert "sample/vip#3" in capsys.readouterr().out
+
+
+def test_next_skips_assigned_issues_and_can_include_them(monkeypatch, capsys):
+    assigned = issue(1, "Assigned", assignees=[{"login": "owner"}])
+    unassigned = issue(2, "Unassigned")
+    fake_github(monkeypatch, [[assigned, unassigned]])
+
+    assert issue_context.main(["--next"]) == 0
+    assert "sample/vip#2" in capsys.readouterr().out
+    assert issue_context.main(["--next", "--include-assigned"]) == 0
+    assert "sample/vip#1" in capsys.readouterr().out
+
+
+def test_next_filters_by_owner_label_and_keeps_number_order(monkeypatch, capsys):
+    fake_github(monkeypatch, [[
+        issue(3, "Later UI", labels=[{"name": "owner: frontend"}]),
+        issue(1, "Backend", labels=[{"name": "owner: backend"}]),
+        issue(2, "First UI", labels=[{"name": "owner: frontend"}]),
+    ]])
+
+    assert issue_context.main(["--next", "--role", "Owner: FRONTEND"]) == 0
+    assert "sample/vip#2" in capsys.readouterr().out
+
+
+def test_exact_issue_number_resumes_assigned_issue(monkeypatch, capsys):
+    assigned = issue(1, "Assigned", assignees=[{"login": "owner"}])
+    fake_github(monkeypatch, [], [assigned])
+
+    assert issue_context.main(["1"]) == 0
+    assert "@owner" in capsys.readouterr().out
 
 
 def test_missing_dependency_metadata_is_not_ready(monkeypatch, capsys):

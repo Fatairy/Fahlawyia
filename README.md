@@ -1,6 +1,6 @@
 # Fahlawyia · Virtual Interview Patient
 
-VIP is a history-taking practice tool for medical students. The starter runs an English, typed consultation with Maya, a fictional patient. It saves the transcript in SQLite and produces a separate checklist debrief with links to supporting turns.
+VIP is a history-taking practice tool for medical students. The starter runs an English, typed consultation with Maya, a fictional patient. It saves the transcript in SQLite and produces an evidence-linked debrief when the learner finishes.
 
 ## Run locally
 
@@ -22,7 +22,28 @@ npm run dev -- --hostname localhost
 
 Open [VIP on localhost](http://localhost:3000). The frontend proxies API requests to FastAPI on port 8000. Set `VIP_API_URL` in the frontend process if you run FastAPI on a different port. Set `VIP_DB_PATH` in the backend process if you want a separate session database. The starter uses authored replies and deterministic feedback, so a local run needs no API key.
 
-To try the golden consultation, ask “What brings you in?”, then “What sets it off?”, then “When did it start, and have you tried anything for it?” Choose **Finish**. The debrief should show when Maya disclosed the park detail and flag eye symptoms as a missed topic.
+## Test the endpoints
+
+Use the fictional [JSON fixture](examples/endpoint-test-data.json) with the [curl examples](docs/endpoint-testing.md). With the API running in key-free mode, run the full exercise from the repository root.
+
+```sh
+uv run --locked python scripts/smoke_endpoints.py
+```
+
+## Enable the two model stages
+
+The patient model runs during the consultation. The server first checks what the learner asked and gives the model the approved answer variants for that question. The feedback model runs after Finish and receives the frozen transcript and recorded coverage. The server verifies that each feedback quote appears in its cited student turn. The source-linked checklist stays grounded in recorded disclosures.
+
+To opt in, install the provider SDK from the existing extra and supply your API key in the server environment. Configure either or both model IDs. The values below are examples to verify with your key.
+
+```sh
+uv sync --locked --extra voice
+export VIP_PATIENT_MODEL=gpt-4.1-mini
+export VIP_FEEDBACK_MODEL=gpt-5-mini
+uv run --locked --extra voice uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+```
+
+Set `OPENAI_API_KEY` in the backend environment before starting. Leave both model variables unset for key-free testing. If a configured provider call fails or its result cannot be validated, VIP uses the approved patient reply or saved checklist. Use fictional practice data. [OpenAI Docs for Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
 
 ## Start a task
 
@@ -34,6 +55,7 @@ With an authenticated GitHub CLI, load an issue by number or exact title from th
 uv run --locked python scripts/issue_context.py "Exact issue title"
 uv run --locked python scripts/issue_context.py 123
 uv run --locked python scripts/issue_context.py --next
+uv run --locked python scripts/issue_context.py --next --role frontend
 ```
 
 | Area | Starter responsibility |
@@ -43,9 +65,9 @@ uv run --locked python scripts/issue_context.py --next
 | `backend/fixtures/` | Original case, disclosure gates, and source notes. Use fictional data. |
 | `backend/tests/` | API smoke coverage using temporary SQLite databases. |
 | `scripts/issue_context.py` | Read-only GitHub issue lookup and dependency handoff. |
-| `.github/workflows/checks.yml` | Backend tests and frontend build checks on pushes and pull requests. |
+| `.github/workflows/checks.yml` | Backend tests and frontend build checks. |
 
-The plan covers speech input and playback, model-assisted feedback, clinical review, and headset rehearsal as subsequent work. The optional Python voice SDK can be installed with `uv sync --locked --extra voice` when implementing provider adapters.
+The plan covers speech input and playback, clinical review, and headset rehearsal as subsequent work.
 
 ## Verify changes
 

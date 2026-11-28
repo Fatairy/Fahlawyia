@@ -7,8 +7,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from .debrief import build_debrief
-from .models import CaseFile, Debrief, NewTurn, RecordedTurn, Session, TurnPair
-from .patient import answer_turn
+from .models import CaseFile, Communication, Debrief, NewTurn, RecordedTurn, Session, Turn, TurnPair
+from .patient import PatientReply
 
 
 class UnknownSession(Exception):
@@ -58,30 +58,28 @@ class SessionStore:
         with self.connect() as connection:
             return self._read(connection, session_id)
 
-    def append(self, session_id: str, case: CaseFile, request: NewTurn) -> TurnPair:
-        with self.connect(write=True) as connection:
-            session = self._session_row(connection, session_id)
-            existing = connection.execute(
-                """
-                SELECT * FROM turns
-                WHERE session_id = ? AND client_turn_id = ?
-                ORDER BY seq
-                """,
-                (session_id, request.client_turn_id),
+    def prepare_turn(self, session_id: str, request: NewTurn) -> TurnPair | list[Turn]:
+        with self.connect() as connection:
+            existing = self._existing_or_active(connection, session_id, request)
+            if existing is not None:
+                return existing
+
+            rows = connection.execute(
+                "SELECT * FROM turns WHERE session_id = ? ORDER BY seq DESC LIMIT 6",
+                (session_id,),
             ).fetchall()
-            if existing:
-                student, patient = map(self._decode_turn, existing)
-                if student.text != request.text:
-                    raise SessionConflict("This request ID already belongs to a different message.")
-                return TurnPair(student_turn=student, patient_turn=patient)
-            if session["finished_at"]:
-                raise SessionConflict("This consultation has already finished.")
+            return [Turn.model_validate(dict(row)) for row in reversed(rows)]
+
+    def append(self, session_id: str, request: NewTurn, reply: PatientReply) -> TurnPair:
+        with self.connect(write=True) as connection:
+            existing = self._existing_or_active(connection, session_id, request)
+            if existing is not None:
+                return existing
 
             seq = connection.execute(
                 "SELECT COALESCE(MAX(seq), 0) FROM turns WHERE session_id = ?",
                 (session_id,),
             ).fetchone()[0]
-            reply = answer_turn(case, request.text)
             student = RecordedTurn(
                 turn_id=str(uuid4()),
                 seq=seq + 1,
@@ -104,11 +102,11 @@ class SessionStore:
             self._insert_turn(connection, session_id, patient)
             return TurnPair(student_turn=student, patient_turn=patient)
 
-    def finish(self, session_id: str, case: CaseFile) -> Session:
+    def finish(self, session_id: str, case: CaseFile) -> tuple[Session, bool]:
         with self.connect(write=True) as connection:
             session = self._session_row(connection, session_id)
             if session["finished_at"]:
-                return self._read(connection, session_id)
+                return self._read(connection, session_id), False
             turns = self._turns(connection, session_id)
             if len(turns) < 3:
                 raise SessionConflict("Complete a practice exchange before ending the consultation.")
@@ -121,7 +119,40 @@ class SessionStore:
                 "UPDATE sessions SET finished_at = ? WHERE session_id = ?",
                 (now(), session_id),
             )
+            return self._read(connection, session_id), True
+
+    def save_model_feedback(self, session_id: str, communication: Communication) -> Session:
+        with self.connect(write=True) as connection:
+            connection.execute(
+                """
+                INSERT INTO model_feedback (session_id, communication_json)
+                VALUES (?, ?)
+                ON CONFLICT(session_id) DO NOTHING
+                """,
+                (session_id, communication.model_dump_json()),
+            )
             return self._read(connection, session_id)
+
+    def _existing_or_active(
+        self, connection: sqlite3.Connection, session_id: str, request: NewTurn
+    ) -> TurnPair | None:
+        session = self._session_row(connection, session_id)
+        rows = connection.execute(
+            """
+            SELECT * FROM turns
+            WHERE session_id = ? AND client_turn_id = ?
+            ORDER BY seq
+            """,
+            (session_id, request.client_turn_id),
+        ).fetchall()
+        if rows:
+            student, patient = map(self._decode_turn, rows)
+            if student.text != request.text:
+                raise SessionConflict("This request ID already belongs to a different message.")
+            return TurnPair(student_turn=student, patient_turn=patient)
+        if session["finished_at"]:
+            raise SessionConflict("This consultation has already finished.")
+        return None
 
     @staticmethod
     def _insert_turn(
@@ -165,9 +196,19 @@ class SessionStore:
     def _read(self, connection: sqlite3.Connection, session_id: str) -> Session:
         row = self._session_row(connection, session_id)
         persisted = connection.execute(
-            "SELECT payload_json FROM debriefs WHERE session_id = ?", (session_id,)
+            """
+            SELECT debriefs.payload_json, model_feedback.communication_json
+            FROM debriefs
+            LEFT JOIN model_feedback USING (session_id)
+            WHERE debriefs.session_id = ?
+            """,
+            (session_id,),
         ).fetchone()
         debrief = Debrief.model_validate_json(persisted["payload_json"]) if persisted else None
+        debrief_status = "checklist" if debrief else "not_started"
+        if debrief is not None and persisted["communication_json"] is not None:
+            debrief.communication = Communication.model_validate_json(persisted["communication_json"])
+            debrief_status = "ready"
         return Session(
             session_id=row["session_id"],
             case_id=row["case_id"],
@@ -175,7 +216,7 @@ class SessionStore:
             created_at=row["created_at"],
             finished_at=row["finished_at"],
             turns=self._turns(connection, session_id),
-            debrief_status="checklist" if debrief else "not_started",
+            debrief_status=debrief_status,
             debrief=debrief,
         )
 
