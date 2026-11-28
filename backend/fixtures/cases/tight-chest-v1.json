@@ -1,5 +1,8 @@
 {
   "case_id": "tight-chest-v1",
+  "disease": "Angina",
+  "disease_id": 42,
+  "diagnosis_aliases": ["Angina pectoris"],
   "title": "“It’s probably nothing” (ground-truth test case)",
   "public_briefing": "Karl Hartmann, 57, a delivery driver, attends his GP because his wife insisted. He says he is only here about “a bit of tightness”. Take a full history.",
   "opening_line": "Morning. Look, it's probably nothing, my wife just made me come.",

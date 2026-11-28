@@ -6,12 +6,12 @@ The backend supports a doctor workspace for setting up and publishing fictional 
 
 ## Run locally
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Node.js 22. From the repository root, start the API in one terminal.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Node.js 22. Set `OPENAI_API_KEY` in the backend terminal, then start the API from the repository root.
 
 ```sh
 uv python install
-uv sync --locked
-uv run --locked uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+uv sync --locked --extra voice
+uv run --locked --extra voice uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Start the frontend in a second terminal.
@@ -22,11 +22,11 @@ npm ci
 npm run dev -- --hostname localhost
 ```
 
-Open [VIP on localhost](http://localhost:3000). The frontend proxies API requests to FastAPI on port 8000. Set `VIP_API_URL` in the frontend process if you run FastAPI on a different port. Set `VIP_DB_PATH` in the backend process if you want a separate session database. A local text run uses authored replies and deterministic feedback without an API key. [Voice setup](docs/voice.md)
+The frontend proxies API requests to FastAPI on port 8000. Set `VIP_API_URL` in the frontend process if you run FastAPI on a different port. Set `VIP_DB_PATH` in the backend process if you want a separate session database. Both typed and spoken consultations require an OpenAI key. [VIP on localhost](http://localhost:3000) · [Voice setup](docs/voice.md)
 
 ## Test the endpoints
 
-Use the fictional [JSON fixture](examples/endpoint-test-data.json) with the [curl examples](docs/endpoint-testing.md). With the API running in key-free mode, run the full exercise from the repository root.
+Use the fictional [JSON fixture](examples/endpoint-test-data.json) with the [curl examples](docs/endpoint-testing.md). With the patient model enabled, run the full exercise from the repository root. The automated backend tests exercise the same routes with simulated providers and require no key.
 
 ```sh
 uv run --locked python scripts/smoke_endpoints.py
@@ -34,9 +34,9 @@ uv run --locked python scripts/smoke_endpoints.py
 
 ## Enable the two model stages
 
-The patient model runs during the consultation. The server checks what the learner asked, then sends the relevant case facts, patient persona, and recent dialogue. The model writes a reply and a second model call checks the draft against the authorized facts. The feedback model runs after Finish and receives the saved transcript and recorded coverage. The server verifies each feedback quote against its cited student turn.
+The patient model generates the opening greeting and every new consultation reply. The server matches learner questions to authorized case facts and gives the model only those facts, the patient persona, and recent dialogue. A separate model call checks the draft. If a verified reply is unavailable, the API returns a retryable `503` and saves no exchange. The optional feedback model runs after Finish using the saved transcript and recorded coverage. The server verifies each feedback quote against its cited student turn.
 
-To opt in, install the provider SDK from the existing extra and supply your API key in the server environment. Configure either or both model IDs. The values below are examples to verify with your key.
+Set model overrides in the backend environment if needed. The values below are examples to verify with your key.
 
 ```sh
 uv sync --locked --extra voice
@@ -45,7 +45,7 @@ export VIP_FEEDBACK_MODEL=gpt-5-mini
 uv run --locked --extra voice uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Set `OPENAI_API_KEY` in the backend environment before starting. Unset the key and both model variables for key-free testing. With only the key set, the voice provider's configured text model can write and check patient replies. A failed or rejected generation falls back to the authored reply. The FastAPI log records `patient_reply mode=generated` or `mode=authored_fallback` for matched questions with a model configured. Use fictional practice data. [OpenAI Docs for Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+Set `OPENAI_API_KEY` before starting. If `VIP_PATIENT_MODEL` is unset, patient generation uses the OpenAI model list configured by `VIP_LLM_MODEL`. If `VIP_FEEDBACK_MODEL` is unset, Finish still produces checklist feedback. The FastAPI log records `patient_reply mode=generated` for accepted openings and replies. Use fictional practice data. [OpenAI Docs for Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
 
 ## Start a task
 

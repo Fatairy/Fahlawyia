@@ -64,6 +64,7 @@ export type Session = {
   status: "active" | "finished";
   language: "en" | "de";
   patient_name: string | null;
+  can_score_diagnosis: boolean;
   turns: Turn[];
   feedback_status: "not_started" | "pending" | "checklist" | "ready";
   consultation_feedback: ConsultationFeedback | null;

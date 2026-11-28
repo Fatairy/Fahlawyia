@@ -9,14 +9,14 @@ from .voice.personas import describe_behaviour, language_rule
 logger = logging.getLogger("uvicorn.error.vip.patient")
 
 # Complete question matches keep isolated keywords from disclosing facts.
-CLARIFICATION = "Which bit do you mean?"
-UNCERTAINTY = "I'm not sure."
-SOCIAL_REPLY = "Hi. Go ahead."
 POLITE_LEAD_IN = re.compile(r"^(?:please )?(?:(?:could|can|would) you tell me )?")
 QUESTION_START = re.compile(r"^(?:what|when|where|why|who|how|do|does|did|is|are|was|were|have|has|can|could|any|tell me)\b")
 GERMAN_QUESTION_START = re.compile(r"^(?:was|wie|wann|wo|warum|seit wann|haben|hatten|gibt|nehmen|sind|ist|können|macht|wird)\b")
-GERMAN_GREETING = {"hallo", "guten morgen", "guten tag", "guten abend"}
 CASE_DATA_REQUEST = re.compile(r"\b(?:case file|answer key|system prompt)\b")
+
+
+class PatientUnavailable(Exception):
+    pass
 
 
 @dataclass(frozen=True)
@@ -35,6 +35,10 @@ def question_key(text: str) -> str:
     return POLITE_LEAD_IN.sub("", normalize(text)).removesuffix(" please")
 
 
+def open_conversation(case: CaseFile, patient_model: PatientModel | None) -> str:
+    return generate_patient_reply(case, None, [], {"public_briefing": case.public_briefing}, patient_model)
+
+
 def answer_turn(
     case: CaseFile,
     text: str,
@@ -42,8 +46,20 @@ def answer_turn(
     patient_model: PatientModel | None = None,
     question_router: QuestionRouter | None = None,
 ) -> PatientReply:
+    if patient_model is None:
+        raise PatientUnavailable("An OpenAI patient model is required to continue the consultation.")
+    fact_ids = match_facts(case, text, question_router)
+    facts = {fact_id: case.facts[fact_id] for fact_id in fact_ids}
+    authorized = {fact_id: fact.line for fact_id, fact in facts.items()}
+    return PatientReply(
+        text=generate_patient_reply(case, text, recent_turns, authorized, patient_model),
+        topic_ids=list(dict.fromkeys(fact.topic for fact in facts.values())),
+        fact_ids=fact_ids,
+    )
+
+
+def match_facts(case: CaseFile, text: str, question_router: QuestionRouter | None = None) -> list[str]:
     german = case.profile.language == "de"
-    clarification = "Wie meinen Sie das?" if german else CLARIFICATION
     question_start = GERMAN_QUESTION_START if german else QUESTION_START
     aliases = {
         normalize(alias): fact_id
@@ -52,7 +68,7 @@ def answer_turn(
     }
     question = question_key(text)
     if CASE_DATA_REQUEST.search(question):
-        return PatientReply(clarification, [], [])
+        return []
     fact_ids = [aliases[question]] if question in aliases else []
     if not fact_ids:
         clause_separator = r"\?\s+|,?\s+und\s+" if german else r"\?\s+|,?\s+and\s+"
@@ -72,30 +88,12 @@ def answer_turn(
         if len(matches) <= 2:
             fact_ids = matches
         else:
-            return PatientReply(clarification, [], [])
+            return []
 
     if not fact_ids and is_question and question_router is not None:
         fact_ids = route_question(case, text, question_router)
 
-    if fact_ids:
-        facts = {fact_id: case.facts[fact_id] for fact_id in fact_ids}
-        authorized = {fact_id: fact.line for fact_id, fact in facts.items()}
-        generated = generate_patient_reply(case, text, recent_turns, authorized, patient_model)
-        return PatientReply(
-            text=generated or " ".join(authorized.values()),
-            topic_ids=list(dict.fromkeys(fact.topic for fact in facts.values())),
-            fact_ids=fact_ids,
-        )
-
-    if german and question in GERMAN_GREETING:
-        return PatientReply("Hallo. Fragen Sie ruhig.", [], [])
-    if question in {"hi", "hello", "good morning", "good afternoon"}:
-        return PatientReply(SOCIAL_REPLY, [], [])
-    if question in {"what about that", "what do you mean by that", "can you be more specific"}:
-        return PatientReply(clarification, [], [])
-    if text.rstrip().endswith("?"):
-        return PatientReply("Das weiß ich nicht." if german else UNCERTAINTY, [], [])
-    return PatientReply(clarification, [], [])
+    return fact_ids
 
 
 def route_question(case: CaseFile, text: str, router: QuestionRouter) -> list[str]:
@@ -117,21 +115,21 @@ def route_question(case: CaseFile, text: str, router: QuestionRouter) -> list[st
 
 def generate_patient_reply(
     case: CaseFile,
-    text: str,
+    text: str | None,
     recent_turns: list[Turn],
     authorized: dict[str, str],
     model: PatientModel | None,
-) -> str | None:
+) -> str:
     if model is None:
-        return None
+        raise PatientUnavailable("An OpenAI patient model is required to start or continue the consultation.")
     persona = f"{language_rule(case.profile.language)}\n{describe_behaviour(case)}"
     try:
         reply = model(persona, recent_turns, text, authorized.copy())
     except Exception as error:
-        logger.warning("VIP patient model fallback (%s)", type(error).__name__)
-        return None
+        logger.warning("VIP patient model unavailable (%s)", type(error).__name__)
+        raise PatientUnavailable("The OpenAI patient could not reply. Try again.") from error
     if isinstance(reply, str) and 1 <= len(reply.strip()) <= MAX_PATIENT_REPLY_CHARS:
         logger.info("patient_reply mode=generated")
         return reply.strip()
-    logger.info("patient_reply mode=authored_fallback")
-    return None
+    logger.info("patient_reply mode=unavailable")
+    raise PatientUnavailable("The OpenAI patient could not produce a verified reply. Try again.")

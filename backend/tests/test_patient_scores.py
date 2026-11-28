@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from backend.app.main import create_app
+from backend.tests.support import create_test_app as create_app
 from backend.app.models import NewPatient, PatientScenario
 
 PATIENT = {"name": "Alex Reed", "age": 28, "gender": "nonbinary", "disease": "Hay fever"}
@@ -81,6 +81,25 @@ def test_patient_creation_scoring_retries_and_scoreboard(tmp_path):
                 "actual_disease": "Hay fever", "score": 100,
             },
         ]
+
+
+def test_bundled_cases_expose_scoring_availability_and_preserve_debrief(tmp_path):
+    with TestClient(create_app(tmp_path / "vip.sqlite3")) as student:
+        walter = open_consultation(student, "walter-swollen-ankles-v1")
+        assert student.get(walter).json()["can_score_diagnosis"] is True
+        scored = student.post(walter + "/finish", json={"student_name": "Jordan", "diagnosis": "cfh"})
+        assert scored.status_code == 200 and scored.json()["score"] == 0
+        walter = open_consultation(student, "walter-swollen-ankles-v1")
+        scored = student.post(walter + "/finish", json={"student_name": "Jordan", "diagnosis": "CHF"})
+        assert scored.status_code == 200 and scored.json()["score"] == 100
+        assert "actual_disease" not in scored.json()
+
+        lena = open_consultation(student, "lena-bauchschmerzen-de-v1")
+        assert student.get(lena).json()["can_score_diagnosis"] is False
+        assert student.post(lena + "/finish", json={"student_name": "Jordan", "diagnosis": "CHF"}).status_code == 422
+        ungraded = student.post(lena + "/finish")
+        assert ungraded.status_code == 200 and ungraded.json()["score"] is None
+        assert ungraded.json()["consultation_feedback"]
 
 
 def test_patient_case_uses_a_generated_scenario_without_exposing_its_answer(tmp_path):

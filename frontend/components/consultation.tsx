@@ -341,10 +341,10 @@ export function Consultation({ id }: { id: string }) {
                 <div className="button-row">
                   <button className="secondary" type="button" disabled={composerLocked || !hasAskedQuestion}
                     onClick={() => {
-                      if (isDoctor) void finishConsultation();
+                      if (isDoctor || session.can_score_diagnosis === false) void finishConsultation();
                       else { stopAudio(); setError(""); setShowDiagnosisBox(true); }
                     }}>
-                    {isDoctor ? "Finish Preview" : "End Conversation"}
+                    {isDoctor ? "Finish Preview" : session.can_score_diagnosis === false ? "Finish & Review" : "End Conversation"}
                   </button>
                   <button type="submit" disabled={!text.trim() || composerLocked}>
                     {busy === "send" ? "Patient replying…" : "Send Message"}

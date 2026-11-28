@@ -48,9 +48,9 @@ The authored form calls `POST /api/doctor/cases` with `title`, `public_briefing`
 
 ## Student diagnosis and results
 
-1. Start with `{ "case_id": "…", "participant_role": "student" }`. Keep the case picker and consultation on the existing flow. Show the diagnosis form after at least one completed student–patient exchange.
-2. Send `{ "student_name": "Jordan", "diagnosis": "Hay fever" }` in the first `POST /api/sessions/{session_id}/finish` to record a grade. A match earns `100`, and any other guess earns `0`. The server compares disease names after normalizing capitalization and whitespace. An identical retry is safe. A changed diagnosis on a finished session returns `409`.
-3. Offer **Finish without scoring**, which calls the same endpoint with an empty body. Public case summaries do not indicate whether a case has an answer key. If the scored call returns `422` because there is no key, explain that scoring is unavailable for this case and offer the unscored option. Show other validation errors next to the form fields.
+1. Start with `{ "case_id": "…", "participant_role": "student" }`. Show the diagnosis form after at least one completed exchange when the session has `can_score_diagnosis: true`. A failed model call at start or during a turn returns a retryable `503`.
+2. Send `{ "student_name": "Jordan", "diagnosis": "Hay fever" }` in the first `POST /api/sessions/{session_id}/finish` to record a grade. The case's diagnosis or an accepted alias earns `100` after normalization. Other answers earn `0`. An identical retry is safe. A changed diagnosis on a finished session returns `409`.
+3. Offer **Finish without scoring**, which calls the same endpoint with an empty body. For `can_score_diagnosis: false`, go directly to this action and open the debrief on success. The public session contains only the availability flag.
 4. On `/debrief/[id]`, use `GET /api/sessions/{session_id}` so reloads retain the result. Show the numeric score and match outcome when non-null, or show **Ungraded** when the session has finished with a null score. The correct diagnosis is available through the doctor scoreboard.
 
 Use `consultation_feedback` and `feedback_status` for the revised debrief. An active consultation has null feedback. `checklist` indicates feedback derived from the transcript, and `ready` indicates that model-generated communication observations passed evidence validation. [Session response fixture](../contracts/vip-v1/session.json)

@@ -107,13 +107,13 @@ class SessionStore:
                 ).fetchall()
             return [Symptom.model_validate(dict(row)) for row in rows]
 
-    def create(self, case: CaseFile, participant_role: ParticipantRole) -> Session:
+    def create(self, case: CaseFile, participant_role: ParticipantRole, opening_text: str) -> Session:
         session_id = str(uuid4())
         opening = RecordedTurn(
             turn_id=str(uuid4()),
             seq=1,
             role="patient",
-            text=case.opening_line,
+            text=opening_text,
             created_at=now(),
         )
         with self.connect(write=True) as connection:

@@ -39,7 +39,7 @@ from .models import (
     Symptom,
     TurnPair,
 )
-from .patient import answer_turn
+from .patient import PatientUnavailable, answer_turn, open_conversation
 from .storage import SessionConflict, SessionStore, UnknownSession
 from .voice import OpenAIVoice, VoiceConfig, VoiceProvider, VoiceUnavailable
 from .voice.patient_llm import voice_patient_models
@@ -100,6 +100,7 @@ def create_app(
     def with_case_identity(session: Session, case: CaseFile) -> Session:
         session.language = case.profile.language
         session.patient_name = case.name or case.profile.name or case.title
+        session.can_score_diagnosis = session.participant_role == "student" and case.disease is not None
         return session
 
     def resolve_disease(name: str | None, disease_id: int | None) -> tuple[str | None, int | None]:
@@ -141,6 +142,10 @@ def create_app(
     @api.exception_handler(SessionConflict)
     async def session_conflict(_request: Request, error: SessionConflict) -> JSONResponse:
         return JSONResponse(status_code=409, content={"detail": str(error)})
+
+    @api.exception_handler(PatientUnavailable)
+    async def patient_unavailable(_request: Request, error: PatientUnavailable) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": str(error)})
 
     @api.get("/health")
     def health() -> dict[str, str]:
@@ -225,7 +230,8 @@ def create_app(
     @api.post("/sessions", response_model=Session, status_code=status.HTTP_201_CREATED, response_model_by_alias=False)
     def start_session(body: NewSession) -> Session:
         case = get_case(body.case_id)
-        return with_case_identity(store.create(case, body.participant_role), case)
+        opening = open_conversation(case, patient_model)
+        return with_case_identity(store.create(case, body.participant_role, opening), case)
 
     @api.get("/sessions/{session_id}", response_model=Session, response_model_by_alias=False)
     def read_session(session_id: str) -> Session:
@@ -366,13 +372,14 @@ def create_app(
                 if session.participant_role != "student":
                     raise HTTPException(status_code=403, detail="Only student sessions receive a diagnosis score.")
                 if not case.disease:
-                    raise HTTPException(status_code=422, detail="This case has no diagnosis key for scoring.")
+                    raise HTTPException(status_code=422, detail="Finish this case without scoring to see your feedback.")
+                accepted = {diagnosis_key(label) for label in (case.disease, *case.diagnosis_aliases)}
                 score = ScoreEntry(
                     student_name=body.student_name,
                     patient_name=case.name or case.title,
                     guessed_disease=body.diagnosis,
                     actual_disease=case.disease,
-                    score=100 if diagnosis_key(body.diagnosis) == diagnosis_key(case.disease) else 0,
+                    score=100 if diagnosis_key(body.diagnosis) in accepted else 0,
                 )
             session, newly_finished = store.finish(session_id, case, score)
             if newly_finished and session.consultation_feedback is not None and feedback_model is not None:

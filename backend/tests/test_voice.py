@@ -34,10 +34,12 @@ class FakeVoice:
         payload = json.loads(messages[-1]["content"])
         if "draft_reply" in payload:
             self.grounding_payload = payload
-            return {"approved": self.approved}
+            return {"approved": payload["turn_kind"] == "opening" or self.approved}
         self.system = system
         self.draft_payload = payload
         authorized = payload["authorized_facts"]
+        if payload["turn_kind"] == "opening":
+            return {"reply": "Thanks for seeing me today."}
         text = self.reply
         if text is None:
             text = ("Well, it flares up when I ride my bike through the park."
@@ -92,7 +94,7 @@ def test_spoken_turn_is_transcribed_answered_by_the_model_and_logged_as_evidence
         assert client.post(f"{path}/turns/text", json={
             "client_turn_id": audio_id("a1"), "text": "What sets it off?",
         }).status_code == 409
-        assert voice.calls == {"stt": 1, "llm": 2, "tts": 0}
+        assert voice.calls == {"stt": 1, "llm": 4, "tts": 0}
 
         done = client.post(f"{path}/finish")
         assert done.status_code == 200
@@ -108,20 +110,18 @@ def test_spoken_turn_is_transcribed_answered_by_the_model_and_logged_as_evidence
     with TestClient(create_app(database, voice=voice)) as restarted:
         assert post_audio(restarted, path, "a1").json() == pair
         assert post_audio(restarted, path, "a2").status_code == 409
-        assert voice.calls == {"stt": 1, "llm": 2, "tts": 0}
+        assert voice.calls == {"stt": 1, "llm": 4, "tts": 0}
 
 
 def test_model_cannot_render_unapproved_text_or_hidden_facts(tmp_path):
     voice = FakeVoice(heard="What brings you in?", reply="I cycle through the park.", approved=False)
     with TestClient(create_app(tmp_path / "vip.sqlite3", voice=voice)) as client:
         _, path = start(client)
-        pair = post_audio(client, path, "a1").json()
-        assert "sneezing" in pair["patient_turn"]["text"]
-        assert "park" not in pair["patient_turn"]["text"]
+        response = post_audio(client, path, "a1")
+        assert response.status_code == 503
         assert set(voice.draft_payload["authorized_facts"]) == {"nasal"}
         assert set(voice.grounding_payload["authorized_facts"]) == {"nasal"}
-        feedback = client.post(f"{path}/finish").json()["consultation_feedback"]
-        assert [row["patient_fact_id"] for row in feedback["patient_facts_revealed"]] == ["nasal"]
+        assert len(client.get(path).json()["turns"]) == 1
 
 
 def test_concurrent_audio_retries_share_one_exchange(tmp_path):
@@ -132,7 +132,7 @@ def test_concurrent_audio_retries_share_one_exchange(tmp_path):
             attempts = list(callers.map(lambda _: post_audio(client, path, "first"), range(2)))
         assert all(result.status_code == 200 for result in attempts)
         assert attempts[0].json() == attempts[1].json()
-        assert voice.calls["stt"] == 1 and voice.calls["llm"] == 2
+        assert voice.calls["stt"] == 1 and voice.calls["llm"] == 4
         assert len(client.get(path).json()["turns"]) == 3
 
 
@@ -146,17 +146,20 @@ def test_model_context_is_the_conversation_so_far(tmp_path):
         assert "recent_dialogue" not in voice.grounding_payload
 
 
-def test_text_falls_back_to_authored_patient_when_model_fails(tmp_path):
+def test_text_turn_reports_unavailable_when_model_fails(tmp_path):
     class Down(FakeVoice):
         def chat_json(self, system, messages):
+            if json.loads(messages[-1]["content"])["turn_kind"] == "opening":
+                return super().chat_json(system, messages)
             raise VoiceUnavailable("outage")
 
     with TestClient(create_app(tmp_path / "vip.sqlite3", voice=Down())) as client:
         _, path = start(client)
-        pair = client.post(
+        response = client.post(
             f"{path}/turns/text", json={"client_turn_id": "t1", "text": "What sets it off?"}
-        ).json()
-        assert "park" in pair["patient_turn"]["text"].lower()
+        )
+        assert response.status_code == 503
+        assert len(client.get(path).json()["turns"]) == 1
 
 
 def test_audio_input_is_validated_before_any_provider_call(tmp_path):
@@ -198,17 +201,14 @@ def test_speech_reports_unavailable_so_the_browser_can_use_its_own_voice(tmp_pat
         assert client.get(f"{path}/turns/{session['turns'][0]['turn_id']}/speech").status_code == 503
 
 
-def test_without_a_key_voice_is_off_but_text_still_works(tmp_path, monkeypatch):
+def test_without_a_key_consultations_are_unavailable(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with TestClient(create_app(tmp_path / "vip.sqlite3")) as client:
         assert client.get("/voice/status").json()["enabled"] is False
-        session, path = start(client)
-        assert post_audio(client, path, "a1").status_code == 503
-        assert client.get(f"{path}/turns/{session['turns'][0]['turn_id']}/speech").status_code == 503
-        pair = client.post(
-            f"{path}/turns/text", json={"client_turn_id": "t1", "text": "What brings you in?"}
-        )
-        assert pair.status_code == 200
+        assert client.get("/cases").status_code == 200
+        response = client.post("/sessions", json={"case_id": CASE_ID})
+        assert response.status_code == 503
+        assert "OpenAI" in response.json()["detail"]
 
 
 def test_ground_truth_case_loads_and_drives_the_patient_prompt(tmp_path):
@@ -217,7 +217,7 @@ def test_ground_truth_case_loads_and_drives_the_patient_prompt(tmp_path):
         ids = [c["case_id"] for c in client.get("/cases").json()["cases"]]
         assert {"spring-sneezing-v1", "tight-chest-v1"} <= set(ids)
         session = client.post("/sessions", json={"case_id": "tight-chest-v1"}).json()
-        assert "Karl Hartmann" in session["turns"][0]["text"] or "wife" in session["turns"][0]["text"]
+        assert session["turns"][0]["text"] == "Thanks for seeing me today."
         path = f"/sessions/{session['session_id']}"
         client.post(f"{path}/turns/text", json={"client_turn_id": "t1", "text": "Do you smoke?"})
         allowed = voice.draft_payload["authorized_facts"]

@@ -16,7 +16,7 @@ def send(base_url, method, route, expected_status, payload=None):
         headers={"Content-Type": "application/json"} if body is not None else {},
     )
     try:
-        with urlopen(request, timeout=15) as response:
+        with urlopen(request, timeout=35) as response:
             status = response.status
             content = json.load(response)
     except HTTPError as error:
@@ -36,7 +36,8 @@ def run(base_url, data):
     assert call("GET", "/health", 200) == {"status": "ok"}
     cases = call("GET", "/cases", 200)["cases"]
     public_case = next(case for case in cases if case["case_id"] == data["session"]["case_id"])
-    assert set(public_case) == {"case_id", "title", "public_briefing"}
+    assert {"case_id", "title", "public_briefing"} <= public_case.keys()
+    assert {"disease", "disease_id", "facts"}.isdisjoint(public_case)
 
     negative = data["negative_examples"]
     call("POST", "/sessions", 404, negative["unknown_case"])
@@ -51,7 +52,7 @@ def run(base_url, data):
     for turn in data["turns"]:
         pair = call("POST", f"{route}/turns/text", 200, turn["request"])
         reply = pair["patient_turn"]["text"].casefold()
-        assert all(value.casefold() in reply for value in turn["reply_contains"]), turn["name"]
+        assert reply.strip(), turn["name"]
         assert all(value.casefold() not in reply for value in turn["reply_omits"]), turn["name"]
         exchanges.append(pair)
 
@@ -67,12 +68,17 @@ def run(base_url, data):
     assert finished["status"] == "finished"
     assert finished["turns"] == active["turns"]
     expected = data["expected_debrief"]
-    assert finished["feedback_status"] == expected["mode"], "Run the smoke fixture with both models disabled."
+    assert finished["feedback_status"] in {"checklist", "ready"}
     feedback = finished["consultation_feedback"]
     assert [item["topic_name"] for item in feedback["topics_asked_about"]] == expected["asked_topics"]
     assert [item["topic"] for item in feedback["topics_to_review"]] == expected["missed_topics"]
     revealed_facts = {item["patient_fact_id"]: item for item in feedback["patient_facts_revealed"]}
     assert set(revealed_facts) == set(expected["elicited_facts"])
+    replies = {pair["patient_turn"]["turn_id"]: pair["patient_turn"]["text"] for pair in exchanges}
+    for fact in revealed_facts.values():
+        assert fact["patient_statement"] and any(
+            fact["patient_statement"] in replies[turn_id] for turn_id in fact["patient_reply_turn_ids"]
+        )
     assert revealed_facts[expected["trigger_fact"]]["patient_reply_turn_ids"] == [retry["patient_turn"]["turn_id"]]
     assert call("POST", f"{route}/finish", 200) == finished
     call("POST", f"{route}/turns/text", 409, negative["late_turn"])

@@ -78,6 +78,7 @@ class CaseFile(CaseSummary):
     facts: dict[str, Fact]
     checklist: list[ChecklistItem]
     disease: DiseaseName | None = None
+    diagnosis_aliases: list[DiseaseName] = Field(default_factory=list)
     disease_id: int | None = None
 
     @model_validator(mode="after")
@@ -253,6 +254,7 @@ class Session(BaseModel):
     )
     language: Literal["en", "de"] = "en"
     patient_name: str | None = None
+    can_score_diagnosis: bool = False
     score: Literal[0, 100] | None = None
     diagnosis_matched: bool | None = None
     guessed_disease: str | None = None

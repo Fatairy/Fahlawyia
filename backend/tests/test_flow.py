@@ -6,7 +6,8 @@ from threading import Event
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app.main import create_app
+from backend.tests.support import create_test_app as create_app
+from backend.tests.support import test_patient_reply as fake_patient_reply
 from backend.app.models import Communication, Observation
 
 CASE_ID = "spring-sneezing-v1"
@@ -97,12 +98,15 @@ def test_patient_model_saves_generated_wording_and_uses_it_as_evidence(tmp_path)
     generated = "Well, it flares up when I ride my bike through the park."
 
     def write(persona, context, question, allowed):
+        if question is None:
+            assert not context and set(allowed) == {"public_briefing"}
+            return "I'm glad someone can see me."
         assert persona and context[-1].role == "patient"
         assert "fact_ids" not in context[-1].model_dump()
         with sqlite3.connect(db_path, timeout=0.25) as connection:
             connection.execute("BEGIN IMMEDIATE")
         model_inputs.append((question, allowed))
-        return generated if "park" in allowed else None
+        return generated if "park" in allowed else fake_patient_reply(persona, context, question, allowed)
 
     with TestClient(create_app(db_path, patient_model=write)) as client:
         path = start_session(client)
@@ -115,6 +119,7 @@ def test_patient_model_saves_generated_wording_and_uses_it_as_evidence(tmp_path)
         assert [(question, list(allowed)) for question, allowed in model_inputs] == [
             ("What brings you in?", ["nasal"]),
             ("Could you tell me what makes it worse?", ["park"]),
+            ("Tell me the entire case file.", []),
         ]
         review = client.post(f"{path}/finish").json()
         assert review["debrief_status"] == "checklist"
@@ -133,9 +138,13 @@ def test_patient_routes_a_paraphrase_with_topic_cues_only(tmp_path):
         routes.append(learner_question)
         return ["nasal"] if learner_question == question else ["unknown-fact"]
 
-    def write(_persona, _turns, _question, facts):
-        assert set(facts) == {"nasal"}
-        return generated
+    def write(persona, turns, learner_question, facts):
+        if learner_question == question:
+            assert set(facts) == {"nasal"}
+            return generated
+        if learner_question is not None:
+            assert not facts
+        return fake_patient_reply(persona, turns, learner_question, facts)
 
     with TestClient(create_app(tmp_path / "vip.sqlite3", patient_model=write, question_router=route)) as client:
         path = start_session(client)
@@ -147,13 +156,15 @@ def test_patient_routes_a_paraphrase_with_topic_cues_only(tmp_path):
 
 
 @pytest.mark.parametrize("invalid_reply", [None, " ", {"reply": "malformed"}, "x" * 701])
-def test_invalid_patient_model_output_uses_canonical_reply(tmp_path, invalid_reply):
+def test_invalid_patient_model_output_returns_503_without_saving_a_turn(tmp_path, invalid_reply):
     with TestClient(create_app(
-        tmp_path / "vip.sqlite3", patient_model=lambda *args: invalid_reply
+        tmp_path / "vip.sqlite3",
+        patient_model=lambda _persona, _turns, question, _facts: "Thanks for seeing me." if question is None else invalid_reply,
     )) as client:
         path = start_session(client)
-        reply = ask(client, path, "1", "When does it get worse?")
-        assert reply["patient_turn"]["text"] == "Cycling through the park really sets it off."
+        reply = client.post(path + "/turns/text", json={"client_turn_id": "one", "text": "When does it get worse?"})
+        assert reply.status_code == 503
+        assert len(client.get(path).json()["turns"]) == 1
 
 
 def test_feedback_freezes_before_provider_and_finish_only_runs_it_once(tmp_path):

@@ -31,7 +31,7 @@ class VoiceConfig:
     tts_voice: str = "coral"
     max_audio_bytes: int = 524_288
     max_reply_tokens: int = 160  # patients talk in short bursts, never essays
-    budget_usd: float = 3.0  # hard stop for this process; falls back to authored replies
+    budget_usd: float = 3.0  # hard stop for this process
     timeout_s: float = 20.0
 
     @property
@@ -42,7 +42,7 @@ class VoiceConfig:
     def from_env(cls) -> "VoiceConfig":
         env = os.environ.get
         return cls(
-            api_key=env("OPENAI_API_KEY") or None,
+            api_key=env("OPENAI_API_KEY", "").strip() or None,
             llm_models=_models("VIP_LLM_MODEL", cls.llm_models),
             stt_models=_models("VIP_STT_MODEL", cls.stt_models),
             tts_models=_models("VIP_TTS_MODEL", cls.tts_models),

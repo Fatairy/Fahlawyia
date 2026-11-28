@@ -1,5 +1,7 @@
 # VIP · Ten-hour HackaTUM build plan
 
+For the current implementation, follow [model setup and testing](../README.md#enable-the-two-model-stages). Both text and voice consultations require OpenAI. Offline tests use simulated providers.
+
 **Deliver one complete practice encounter on one laptop.** A medical student meets Maya, a fictional patient, takes a history in spoken English, then reviews a saved transcript and an evidence-linked debrief. During the demo, Maya volunteers a complaint, discloses an outdoor trigger when asked, and leaves the student with one specific question to try next time.
 
 ## 1. What counts as finished

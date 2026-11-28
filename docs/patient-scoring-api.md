@@ -28,9 +28,9 @@ Start with `POST /api/sessions` and `{"case_id":"…","participant_role":"studen
 {"student_name":"Jordan","diagnosis":"Hay fever"}
 ```
 
-HTTP `200` returns the `Session` with its transcript, `consultation_feedback`, `score` (0 or 100), and `diagnosis_matched` (boolean). Existing clients can also read `debrief`. Matching ignores capitalization and surrounding or repeated spaces. The same normalized disease name earns 100. Every other guess earns 0. The answer key stays on the doctor scoreboard.
+HTTP `200` returns the `Session` with its transcript, `consultation_feedback`, `score` (0 or 100), and `diagnosis_matched` (boolean). Existing clients can also read `debrief`. The normalized disease name or an explicit case alias earns 100. Every other guess earns 0. The answer key stays on the doctor scoreboard.
 
-Send both fields on the first Finish request. An identical replay returns the recorded result and a different submission returns `409`. A case without an answer key returns `422` for a scored Finish. The existing empty-body request still completes a consultation with a checklist or model-assisted debrief and leaves both scoring fields null.
+Use the session's `can_score_diagnosis` flag to choose the Finish action. Send both fields when scoring. An identical replay returns the recorded result and a different submission returns `409`. If the flag is false, send an empty body to finish with a checklist or model-assisted debrief and null scoring fields. A scored request on a case without an answer key returns `422`.
 
 ## Doctor reads the scoreboard
 

@@ -13,7 +13,7 @@ uv run --locked --extra voice uvicorn backend.app.main:app --host 127.0.0.1 --po
 
 Start the frontend as described in the [README](../README.md). Open a case, hold **Hold to talk**, speak, and release. The transcript displays the saved student question and patient reply. **Play reply** requests speech for that saved patient turn. Check `GET /api/voice/status` for the active configuration and usage estimate. Use `GET /api/voice/models` to check which configured model IDs the key can list, then make a spoken turn to confirm access.
 
-For key-free development, unset `OPENAI_API_KEY` and leave both `VIP_PATIENT_MODEL` and `VIP_FEEDBACK_MODEL` unset. Typed consultation and checklist feedback work. The browser can read the saved reply aloud using its built-in speech if server playback fails.
+Both typed and spoken consultations require an OpenAI key. Use the offline tests below to exercise the flows with a simulated provider. The browser can read a saved reply aloud using its built-in speech if server playback fails.
 
 ## From recording to feedback
 
@@ -22,7 +22,7 @@ For key-free development, unset `OPENAI_API_KEY` and leave both `VIP_PATIENT_MOD
 3. `GET /sessions/{id}/turns/{turn_id}/speech` streams MP3 for a saved patient reply. Playback may use the server voice or the browser fallback. Recording and synthesized audio are transient. SQLite stores a hash to recognize identical audio retries without retranscribing.
 4. Finish generates checklist feedback from the saved turns. The optional, separate `VIP_FEEDBACK_MODEL` can add communication observations with transcript evidence.
 
-If transcription fails, use the text box and a fresh request ID. If reply generation or grounding fails, the server uses the authored line for matched topics. When question matching finds no supported topic, the patient asks for clarification or expresses uncertainty. If playback fails, the saved reply stays visible. The audio API reports transcription and patient processing in `Server-Timing`. In a headset rehearsal, measure from release to the start of audible playback. [API contract and curl examples](contracts/vip-v1.md#voice-api)
+If transcription fails, use the text box and a fresh request ID. The model generates a clarification or an expression of uncertainty for questions with no authorized facts. If a verified reply is unavailable, the server returns `503` and leaves the saved transcript unchanged. If playback fails, the saved reply stays visible. The audio API reports transcription and patient processing in `Server-Timing`. In a headset rehearsal, measure from release to the start of audible playback. [API contract and curl examples](contracts/vip-v1.md#voice-api)
 
 ## Files and configuration
 
