@@ -64,11 +64,11 @@ Use `consultation_feedback` and `feedback_status` for the revised debrief. An ac
 
 ## Voice controls and frontend checks
 
-The current consultation already records and plays patient replies. Keep typed input available. For voice uploads, send the raw blob with its MIME type and a UUID as the `client_turn_id` query parameter. The browser caps recording at 15 seconds and the server accepts up to 512 KiB. If the result is uncertain, retry the same blob with the same UUID or reload the session. After a confirmed failure before a turn was saved, the learner can type the question using a fresh ID. Render the saved pair first and request speech using `patient_turn.turn_id`. If speech fails, leave the transcript visible and allow browser speech or text. [Voice setup and fallbacks](voice.md)
+The consultation sends typed turns and microphone audio over `/api/sessions/{id}/live`. Render `turn.saved` before playing speech so the transcript stays visible even when playback fails. If the result is uncertain, retry over HTTP with the same request ID and recording bytes. For streamed PCM, use the canonical mono 24 kHz PCM16 WAV container. Keep typed input available for microphone failures. [Voice setup, message protocol, and fallbacks](voice.md)
 
 Run these flows against the API before delivery.
 
 - Open Doctor mode, create a catalog-backed patient, and open its doctor guide. Start a separate student consultation for the same case and verify that its guide returns `403`.
 - Submit and finish a student consultation with a matching diagnosis. Reload the debrief and confirm the score and transcript links. Verify the corresponding scoreboard row from Doctor mode.
 - Finish a second consultation without scoring and confirm it has feedback and no scoreboard row.
-- Run the voice turn, playback, and text fallback in the existing consultation. Confirm that playback leaves the transcript unchanged.
+- Run a live microphone turn, replay, and typed turn. Drop the WebSocket after saving a reply and verify that HTTP recovery returns the same transcript without a duplicate turn.

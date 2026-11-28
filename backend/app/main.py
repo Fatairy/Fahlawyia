@@ -1,6 +1,7 @@
 import logging
 import os
 from _thread import LockType
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from hashlib import sha256
 from pathlib import Path
@@ -10,12 +11,16 @@ from typing import Literal
 from uuid import UUID
 from weakref import WeakValueDictionary
 
-from fastapi import FastAPI, HTTPException, Request, Response, status
+from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, status
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
 from .cases import build_patient_case, build_published_case, diagnosis_key
 from .debrief import coach_communication
+from .live import (
+    MAX_SPEECH_BYTES, LiveTranscriptionUnavailable, Speech, pcm_wave, recording_limit,
+    recording_media_type, run_consultation, validate_recording,
+)
 from .llm import (
     FeedbackModel, PatientModel, QuestionRouter, ScenarioModel,
     load_feedback_model, load_patient_model, load_question_router, load_scenario_model,
@@ -49,7 +54,6 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 FIXTURES_DIR = BACKEND_DIR / "fixtures"
 WORKSPACE_COOKIE = "vip_doctor_workspace"
 STARTER_CASE_ID = "spring-sneezing-v1"
-RECORDING_TYPES = {"audio/webm", "video/webm", "audio/ogg", "audio/mp4"}
 logger = logging.getLogger(__name__)
 
 
@@ -71,6 +75,11 @@ def create_app(
         patient_model, default_router = voice_patient_models(voice)
         question_router = question_router or default_router
     max_audio_bytes = getattr(getattr(voice, "config", None), "max_audio_bytes", VoiceConfig.max_audio_bytes)
+    websocket_origins = frozenset(
+        origin.strip().rstrip("/")
+        for origin in os.environ.get("VIP_WEBSOCKET_ORIGINS", "").split(",")
+        if origin.strip()
+    )
     bundled_cases: dict[str, CaseFile] = {}
     for path in sorted((FIXTURES_DIR / "cases").glob("*.json")):
         case = CaseFile.model_validate_json(path.read_text(encoding="utf-8"))
@@ -183,7 +192,11 @@ def create_app(
         disease, disease_id = resolve_disease(body.disease, body.disease_id)
         body = body.model_copy(update={"disease": disease, "disease_id": disease_id})
         scenario = None
-        if scenario_model and diagnosis_key(body.disease) != diagnosis_key(starter.disease or ""):
+        matches_starter = (
+            diagnosis_key(body.disease) == diagnosis_key(starter.disease or "")
+            and body.profile.language == starter.profile.language
+        )
+        if scenario_model and not matches_starter:
             try:
                 symptoms = store.symptoms(disease_id) if disease_id is not None else []
                 scenario = scenario_model(body, [entry.symptom_name for entry in symptoms])
@@ -272,7 +285,13 @@ def create_app(
             return patient_exchange(session_id, body)
 
     def transcribe_turn(
-        session_id: str, client_turn_id: str, audio: bytes, content_type: str, response: Response,
+        session_id: str,
+        client_turn_id: str,
+        audio: bytes,
+        content_type: str,
+        response: Response | None = None,
+        *,
+        transcribe: Callable[[], str] | None = None,
     ) -> TurnPair:
         digest = sha256(audio).hexdigest()
         with session_lock(session_id):
@@ -284,43 +303,39 @@ def create_app(
             case = get_case(store.get(session_id).case_id)
             started = perf_counter()
             try:
-                heard = voice.transcribe(audio, content_type, "", case.profile.language).strip()[:2000].strip()
+                heard = transcribe() if transcribe is not None else voice.transcribe(
+                    audio, content_type, "", case.profile.language,
+                )
             except VoiceUnavailable as error:
+                if transcribe is not None:
+                    raise LiveTranscriptionUnavailable() from error
                 raise HTTPException(status_code=503, detail="Speech recognition is unavailable. Type your question instead.") from error
+            heard = heard.strip()[:2000].strip()
             if not heard:
                 raise HTTPException(status_code=422, detail="I did not catch that. Try again or type your question.")
             heard_at = perf_counter()
             pair = patient_exchange(session_id, NewTurn(client_turn_id=client_turn_id, text=heard), audio_sha256=digest)
             stt_ms = (heard_at - started) * 1000
             reply_ms = (perf_counter() - heard_at) * 1000
-            response.headers["Server-Timing"] = f"stt;dur={stt_ms:.0f}, patient;dur={reply_ms:.0f}"
+            if response is not None:
+                response.headers["Server-Timing"] = f"stt;dur={stt_ms:.0f}, patient;dur={reply_ms:.0f}"
             logger.info("Voice turn timing: STT %.0f ms, patient %.0f ms", stt_ms, reply_ms)
             return pair
 
     @api.post("/sessions/{session_id}/turns/audio", response_model=TurnPair)
     async def add_audio_turn(session_id: str, client_turn_id: UUID, request: Request, response: Response) -> TurnPair:
         """Transcribe raw browser audio and save the exchange."""
-        content_type = request.headers.get("content-type", "").lower()
-        media_type, *parts = (part.strip() for part in content_type.split(";"))
-        parameters = {
-            key.strip(): value.strip(' "')
-            for key, _, value in (part.partition("=") for part in parts)
-        }
-        codecs = parameters.get("codecs")
-        if media_type not in RECORDING_TYPES or (media_type != "audio/mp4" and codecs not in (None, "opus")):
-            raise HTTPException(status_code=415, detail="Use WebM or Ogg with Opus, or MP4 audio.")
+        media_type = recording_media_type(request.headers.get("content-type", ""))
+        limit = recording_limit(media_type, max_audio_bytes)
         audio = bytearray()
         async for chunk in request.stream():
-            if len(audio) + len(chunk) > max_audio_bytes:
+            if len(audio) + len(chunk) > limit:
                 raise HTTPException(status_code=413, detail="That recording is too long.")
             audio.extend(chunk)
-        if len(audio) < 1500:
-            raise HTTPException(status_code=422, detail="The recording is too short. Hold the button and speak.")
+        validate_recording(audio, limit)
         return await run_in_threadpool(transcribe_turn, session_id, str(client_turn_id), bytes(audio), media_type, response)
 
-    @api.get("/sessions/{session_id}/turns/{turn_id}/speech", response_class=StreamingResponse)
-    def patient_speech(session_id: str, turn_id: str) -> StreamingResponse:
-        """Stream synthesized audio for a saved patient turn."""
+    def open_patient_speech(session_id: str, turn_id: str) -> Speech:
         session = store.get(session_id)
         turn = next((turn for turn in session.turns if turn.turn_id == turn_id and turn.role == "patient"), None)
         if turn is None:
@@ -328,10 +343,41 @@ def create_app(
         if not voice.enabled:
             raise HTTPException(status_code=503, detail="Spoken replies are not configured.")
         case = get_case(session.case_id)
-        stream = voice.stream_speech(turn.text, build_voice_instructions(case), pick_voice(case.profile))
+        instructions = build_voice_instructions(case)
+        preset = pick_voice(case.profile)
+        if consultation_speech := getattr(voice, "consultation_speech", None):
+            return consultation_speech(turn.text, instructions, preset)
+        return "mp3", voice.stream_speech(turn.text, instructions, preset)
+
+    @api.get("/sessions/{session_id}/turns/{turn_id}/speech", response_class=StreamingResponse)
+    def patient_speech(session_id: str, turn_id: str) -> Response:
+        """Render audio for a saved patient turn."""
+        headers = {"Cache-Control": "no-store"}
+        try:
+            audio_format, stream = open_patient_speech(session_id, turn_id)
+        except VoiceUnavailable as error:
+            raise HTTPException(status_code=503, detail="Spoken replies are unavailable.") from error
+        if audio_format == "pcm16":
+            data = bytearray()
+            try:
+                for chunk in stream:
+                    if len(data) + len(chunk) > MAX_SPEECH_BYTES:
+                        raise VoiceUnavailable("Speech stream exceeded the playback limit.")
+                    data.extend(chunk)
+                if not data or len(data) % 2:
+                    raise VoiceUnavailable("Invalid PCM speech stream.")
+            except VoiceUnavailable as error:
+                raise HTTPException(status_code=503, detail="Spoken replies are unavailable.") from error
+            finally:
+                if close := getattr(stream, "close", None):
+                    close()
+            return Response(pcm_wave(data), media_type="audio/wav", headers=headers)
+
         try:
             first = next(stream)
         except (VoiceUnavailable, StopIteration) as error:
+            if close := getattr(stream, "close", None):
+                close()
             raise HTTPException(status_code=503, detail="Spoken replies are unavailable.") from error
 
         def chunks():
@@ -344,7 +390,31 @@ def create_app(
                 if close := getattr(stream, "close", None):
                     close()
 
-        return StreamingResponse(chunks(), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+        return StreamingResponse(chunks(), media_type="audio/mpeg", headers=headers)
+
+    @api.websocket("/sessions/{session_id}/live")
+    async def live_consultation(socket: WebSocket, session_id: str) -> None:
+        live_enabled = voice.enabled and getattr(voice, "live_transcription_enabled", True)
+        start_live = getattr(voice, "start_live_transcription", None) if live_enabled else None
+
+        def start_transcription():
+            assert start_live is not None
+            case = get_case(store.get(session_id).case_id)
+            return start_live(case.profile.language)
+
+        await run_consultation(
+            socket,
+            session_id,
+            read_session=lambda: store.get(session_id),
+            submit_text=lambda body: add_turn(session_id, body),
+            submit_audio=lambda turn_id, audio, media_type, transcribe: transcribe_turn(
+                session_id, turn_id, audio, media_type, transcribe=transcribe,
+            ),
+            load_speech=lambda turn_id: open_patient_speech(session_id, turn_id),
+            start_transcription=start_transcription if start_live else None,
+            allowed_origins=websocket_origins,
+            max_audio_bytes=max_audio_bytes,
+        )
 
     @api.get("/voice/models")
     def voice_models() -> dict:

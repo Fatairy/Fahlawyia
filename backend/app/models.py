@@ -68,6 +68,8 @@ class PatientProfile(BaseModel):
     accent: str | None = None
     speech_style: str | None = None
     voice: str | None = None
+    speech_pace: Literal["slow", "natural", "brisk"] | None = None
+    speech_intensity: Literal["subtle", "natural", "expressive"] | None = None
 
 
 class CaseFile(CaseSummary):

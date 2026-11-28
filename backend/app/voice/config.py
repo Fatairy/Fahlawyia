@@ -19,16 +19,17 @@ def _models(name: str, default: tuple[str, ...]) -> tuple[str, ...]:
 class VoiceConfig:
     """All voice settings. Every value can be overridden with a ``VIP_*`` variable.
 
-    The defaults are the cheapest models that still sound natural.
+    Live transcription and committed recordings use separate provider models.
     """
 
     api_key: str | None = None
     # Each stage takes an ordered list. The first model your key can use wins, so a retired
     # or unavailable model degrades to the next one instead of breaking the demo.
     llm_models: tuple[str, ...] = ("gpt-5-mini", "gpt-4.1-mini", "gpt-4o-mini")  # patient brain
-    stt_models: tuple[str, ...] = ("gpt-transcribe", "gpt-4o-mini-transcribe", "whisper-1")
-    tts_models: tuple[str, ...] = ("gpt-4o-mini-tts", "tts-1")  # only the first kind takes acting directions
-    tts_voice: str = "coral"
+    stt_models: tuple[str, ...] = ("gpt-transcribe",)
+    live_stt_model: str = "gpt-live-transcribe"
+    tts_models: tuple[str, ...] = ("gpt-realtime-2.1-mini", "gpt-4o-mini-tts")
+    tts_voice: str = "marin"
     max_audio_bytes: int = 524_288
     max_reply_tokens: int = 160  # patients talk in short bursts, never essays
     budget_usd: float = 3.0  # hard stop for this process
@@ -45,6 +46,7 @@ class VoiceConfig:
             api_key=env("OPENAI_API_KEY", "").strip() or None,
             llm_models=_models("VIP_LLM_MODEL", cls.llm_models),
             stt_models=_models("VIP_STT_MODEL", cls.stt_models),
+            live_stt_model=env("VIP_LIVE_STT_MODEL", cls.live_stt_model).strip(),
             tts_models=_models("VIP_TTS_MODEL", cls.tts_models),
             tts_voice=env("VIP_TTS_VOICE", cls.tts_voice),
             max_audio_bytes=max(1, min(cls.max_audio_bytes, int(_number("VIP_MAX_AUDIO_BYTES", cls.max_audio_bytes)))),

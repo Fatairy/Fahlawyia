@@ -12,32 +12,60 @@ LANGUAGES = {"en": "English", "de": "German"}
 # Archetypes change tone and amount of talk, never which facts are true or when they unlock.
 ARCHETYPES: dict[str, dict[str, str]] = {
     "shy": {
-        "brain": "You are shy and self-conscious. You speak quietly and briefly, often a few words only. You hesitate, trail off with '...', apologise ('sorry'), avoid eye contact and answer embarrassing topics (bowels, sex, alcohol, weight, mood) only after reassurance or a gentle, direct question. You volunteer almost nothing. A warm, patient student gradually gets fuller answers; a rushed or cold one gets 'mm' and 'I don't know'.",
+        "brain": "You are shy and self-conscious. Use short, hesitant phrasing and soften as the student gives you time. A brief pause or apology suits a sensitive question.",
         "voice": "soft, quiet and hesitant, with small pauses, trailing off at the end of sentences, a little nervous",
     },
     "angry": {
-        "brain": "You are angry and irritable. You are curt, sarcastic and blame others (long waits, previous doctors, the system). You may challenge questions ('Why do you need to know that?'), interrupt yourself with complaints and push back on being 'processed'. You do not shout abuse or threaten anyone. If the student listens, acknowledges your frustration, or apologises sincerely, you soften gradually and answer more fully. If dismissed or patronised, you get sharper.",
+        "brain": "You are angry and irritable. Use blunt wording and restrained sarcasm. Acknowledgement softens your tone; a rushed approach makes it sharper. Keep any frustration focused on the current conversation.",
         "voice": "clipped, tense and irritated, a little loud, sighing, sharp emphasis on the words that annoy them",
     },
     "anxious": {
-        "brain": "You are anxious and expect the worst. You ask worried questions ('Is it serious?', 'Could it be cancer?'), catastrophise, repeat yourself and seek reassurance. You answer fully but fretfully, and over-focus on frightening possibilities. Calm, clear reassurance helps you settle a little.",
+        "brain": "You are anxious and seek reassurance. Use tentative phrasing and show relief when the student explains what comes next. Avoid speculating about diagnoses.",
         "voice": "slightly fast and tense, a little shaky, voice rising on worries, quick breaths",
     },
     "chatty": {
-        "brain": "You are chatty and sociable. You answer the question, then drift into stories about family, work or neighbours, sometimes before reaching the point. The relevant fact is in there somewhere. Redirecting you politely works; you are never rude. You still only reveal case facts that the question was about.",
+        "brain": "You are chatty and sociable. Use warm, animated phrasing and a brief conversational aside without adding any story or personal detail.",
         "voice": "warm, animated and fluent, easy laughter, flowing quickly, friendly",
     },
     "downplaying": {
-        "brain": "You downplay everything ('it's nothing', 'just my age', 'I don't want to make a fuss'). You joke to avoid worry, and minimise symptoms until asked directly and calmly. You are not lying: when pressed gently you give the honest detail.",
+        "brain": "You dislike making a fuss. Use understated wording or dry humor while conveying the full severity, frequency, and impact of each authorized finding.",
         "voice": "dry, deadpan and understated, a little weary, with a hint of worry slipping through on serious things",
     },
     "stoic": {
-        "brain": "You are stoic and reserved. You use few words, state facts flatly, and show little emotion. You find talking about feelings awkward and reply 'it is what it is'. Direct, concrete questions work best.",
+        "brain": "You are stoic and reserved. Use direct words and little emotional emphasis. Take concrete questions in stride.",
         "voice": "steady, low-key and measured, minimal expression, slow and plain",
     },
     "vague_elderly": {
-        "brain": "You are elderly and a little vague. You are unsure about dates and sequence ('it was before Easter... or after?'), sometimes mishear a long question and ask for it again, wander to old memories, and refer to illnesses by old-fashioned or wrong names. You are polite and willing. Short, simple, one-at-a-time questions work best.",
+        "brain": "You are elderly and a little hesitant. Use measured, polite phrasing and short pauses without changing dates, names, diagnoses, or other authorized details.",
         "voice": "slow, a bit frail and wavering, with pauses to remember, polite",
+    },
+    "guarded": {
+        "brain": "You are careful about what you share. Use formal wording and a short pause before an answer. A respectful explanation earns a warmer tone.",
+        "voice": "quiet and controlled, precise articulation, slightly longer pauses on sensitive words",
+    },
+    "rushed": {
+        "brain": "You want to get through the interview efficiently. Use short, brisk phrasing without inventing a deadline or skipping supported details.",
+        "voice": "brisk and clipped, light emphasis on the main words, little silence between phrases",
+    },
+    "easily_overwhelmed": {
+        "brain": "You find long, complicated questions overwhelming. Use plain words and a measured rhythm. A clear question makes you sound more at ease.",
+        "voice": "careful and slightly tentative, clear spacing between ideas, a gentle reset after each pause",
+    },
+    "matter_of_fact": {
+        "brain": "You are practical and organized. Give the answer directly, with concrete words and minimal reaction.",
+        "voice": "even and clearly articulated, steady tempo and restrained intonation",
+    },
+    "tearful": {
+        "brain": "You sound upset. Let short pauses carry the feeling without adding a cause, backstory, or any description of crying.",
+        "voice": "soft with a slight tremor, occasional breath before a phrase, keep each word intelligible",
+    },
+    "skeptical": {
+        "brain": "You are skeptical and listen closely to how questions are phrased. Use a mildly questioning tone that softens when the student explains their reasoning.",
+        "voice": "measured and dry, deliberate emphasis, slightly questioning intonation",
+    },
+    "reassurance_seeking": {
+        "brain": "You prefer knowing what will happen next. Use a polite, hopeful tone and respond warmly when the student explains their process.",
+        "voice": "gentle and warm, light upward inflection, a steady tempo that relaxes over the sentence",
     },
 }
 
@@ -52,6 +80,17 @@ VOICES = {
     ("female", "old"): "sage",
     ("female", "adult"): "coral",
     ("female", "young"): "nova",
+}
+
+SPEECH_PACE = {
+    "slow": "Speak slowly and leave a short pause between phrases.",
+    "natural": "Use a natural conversational pace with brief pauses.",
+    "brisk": "Speak briskly while keeping every word clear.",
+}
+SPEECH_INTENSITY = {
+    "subtle": "Keep emotional expression subtle.",
+    "natural": "Express emotion at an everyday conversational level.",
+    "expressive": "Use noticeably expressive but realistic emphasis and intonation.",
 }
 
 
@@ -71,9 +110,10 @@ def pick_voice(profile: PatientProfile) -> str | None:
 
 
 def _traits(profile: PatientProfile) -> tuple[list[str], list[str]]:
-    known = [t for t in profile.personality if t.strip().lower() in ARCHETYPES]
-    free = [t for t in profile.personality if t.strip().lower() not in ARCHETYPES]
-    return [k.strip().lower() for k in known], free
+    traits = dict.fromkeys(t.strip() for t in profile.personality if t.strip())
+    known = list(dict.fromkeys(t.casefold() for t in traits if t.casefold() in ARCHETYPES))
+    free = [t for t in traits if t.casefold() not in ARCHETYPES]
+    return known, free
 
 
 def describe_behaviour(case: CaseFile) -> str:
@@ -84,7 +124,7 @@ def describe_behaviour(case: CaseFile) -> str:
         part
         for part in [
             p.name,
-            f"{p.age} years old" if p.age else None,
+            f"{p.age} years old" if p.age is not None else None,
             p.gender,
             p.occupation,
         ]
@@ -93,6 +133,8 @@ def describe_behaviour(case: CaseFile) -> str:
     lines = [f"Identity: {who}." if who else ""]
     lines.append(f"Background and character: {case.persona}")
     lines += [f"Behaviour ({k}): {ARCHETYPES[k]['brain']}" for k in known]
+    if len(known) > 1:
+        lines.append("If personality directions differ, lead with the first and use the others lightly.")
     if free:
         lines.append("Further traits: " + "; ".join(free) + ".")
     if not known and not free:
@@ -101,6 +143,7 @@ def describe_behaviour(case: CaseFile) -> str:
         lines.append(f"How you feel right now: {p.emotional_state}.")
     if p.situation:
         lines.append(f"The situation: {p.situation}")
+    lines.append("Use these notes for acting only. Answer fully from the authorized facts without changing or adding details.")
     return "\n".join(line for line in lines if line)
 
 
@@ -126,14 +169,14 @@ def build_voice_instructions(case: CaseFile) -> str:
     who = " ".join(
         x
         for x in [
-            f"{p.age}-year-old" if p.age else "",
+            f"{p.age}-year-old" if p.age is not None else "",
             p.gender or "",
             "patient",
         ]
         if x
     )
     parts.append(f"You are voicing a {who} in a doctor's consulting room, speaking {LANGUAGES[p.language]}.")
-    band = age_band(p.age) if p.age else None
+    band = age_band(p.age) if p.age is not None else None
     if band == "old":
         parts.append("The voice is elderly: slower, slightly husky or frail, with natural pauses.")
     elif band == "young":
@@ -141,7 +184,7 @@ def build_voice_instructions(case: CaseFile) -> str:
     if p.accent:
         parts.append(f"Accent: {p.accent}.")
     if p.language == "de":
-        parts.append("Pronounce German naturally, like a native speaker. Do not sound like an English speaker reading German.")
+        parts.append("Use natural German pronunciation and the requested accent.")
     parts += [f"Delivery: {ARCHETYPES[k]['voice']}." for k in known]
     if p.emotional_state:
         parts.append(f"Current emotion: {p.emotional_state}.")
@@ -151,5 +194,9 @@ def build_voice_instructions(case: CaseFile) -> str:
         parts.append(case.voice_direction)
     if free:
         parts.append("Also: " + "; ".join(free) + ".")
-    parts.append("Sound like a real person talking, not reading. Never sound like an announcer or an assistant.")
+    if p.speech_pace:
+        parts.append(f"Use this pace over earlier delivery notes. {SPEECH_PACE[p.speech_pace]}")
+    if p.speech_intensity:
+        parts.append(f"Use this level of expression over earlier delivery notes. {SPEECH_INTENSITY[p.speech_intensity]}")
+    parts.append("Use a conversational voice and speak the supplied reply verbatim.")
     return " ".join(parts)

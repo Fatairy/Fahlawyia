@@ -8,8 +8,44 @@ import {
   readableError,
   type Disease,
   type DoctorCase,
+  type PatientVoiceProfile,
   type StudentScoreRecord,
 } from "../../lib/api";
+
+const PERSONALITIES = [
+  ["shy", "Shy"],
+  ["angry", "Irritable"],
+  ["anxious", "Anxious"],
+  ["chatty", "Chatty"],
+  ["downplaying", "Downplays concerns"],
+  ["stoic", "Stoic"],
+  ["vague_elderly", "Hesitant older adult"],
+  ["guarded", "Guarded"],
+  ["rushed", "Rushed"],
+  ["easily_overwhelmed", "Easily overwhelmed"],
+  ["matter_of_fact", "Matter-of-fact"],
+  ["tearful", "Tearful"],
+  ["skeptical", "Skeptical"],
+  ["reassurance_seeking", "Reassurance-seeking"],
+] as const;
+
+const BUILT_IN_VOICES = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"];
+const SPEECH_PACES = ["slow", "natural", "brisk"] as const;
+const SPEECH_INTENSITIES = ["subtle", "natural", "expressive"] as const;
+
+function readVoiceProfile(form: HTMLFormElement, personality: string[]): PatientVoiceProfile {
+  const data = new FormData(form);
+  const readText = (name: string) => String(data.get(name) ?? "").trim() || undefined;
+  return {
+    language: data.get("language") === "de" ? "de" : "en",
+    personality: personality.filter(Boolean),
+    voice: readText("voice"),
+    accent: readText("accent"),
+    speech_style: readText("speech_style"),
+    speech_pace: SPEECH_PACES.find((value) => value === data.get("speech_pace")),
+    speech_intensity: SPEECH_INTENSITIES.find((value) => value === data.get("speech_intensity")),
+  };
+}
 
 export default function DoctorDashboardPage() {
   const router = useRouter();
@@ -18,6 +54,8 @@ export default function DoctorDashboardPage() {
   const [gender, setGender] = useState("Female");
   const [diseaseId, setDiseaseId] = useState("");
   const [notes, setNotes] = useState("");
+  const [primaryPersonality, setPrimaryPersonality] = useState("");
+  const [secondaryPersonality, setSecondaryPersonality] = useState("");
 
   const [diseases, setDiseases] = useState<Disease[]>([]);
   const [patients, setPatients] = useState<DoctorCase[]>([]);
@@ -63,6 +101,8 @@ export default function DoctorDashboardPage() {
     event.preventDefault();
     if (!name.trim() || !selectedDisease || saving || loading) return;
 
+    const form = event.currentTarget;
+    const profile = readVoiceProfile(form, [primaryPersonality, secondaryPersonality]);
     setSaving(true);
     setError("");
     setStatusMessage("");
@@ -74,14 +114,18 @@ export default function DoctorDashboardPage() {
         gender,
         disease_id: selectedDisease.disease_id,
         public_briefing: notes.trim() || undefined,
+        profile,
       });
       setStatusMessage(`Patient "${created.name ?? created.title}" added.`);
       setReload((current) => current + 1);
+      form.reset();
       setName("");
       setAge("45");
       setGender("Female");
       setDiseaseId("");
       setNotes("");
+      setPrimaryPersonality("");
+      setSecondaryPersonality("");
     } catch (cause) {
       setError(readableError(cause));
     } finally {
@@ -198,6 +242,80 @@ export default function DoctorDashboardPage() {
                 maxLength={2000}
               />
             </div>
+
+            <details>
+              <summary>Persona and voice</summary>
+              <div className="form-grid" style={{ marginTop: "0.75rem" }}>
+                <div className="field">
+                  <label htmlFor="patient-language">Consultation language</label>
+                  <select id="patient-language" name="language" disabled={saving}>
+                    <option value="en">English</option>
+                    <option value="de">German</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="patient-voice">AI voice</label>
+                  <select id="patient-voice" name="voice" disabled={saving}>
+                    <option value="">Automatic</option>
+                    {BUILT_IN_VOICES.map((voice) => <option key={voice} value={voice}>{voice}</option>)}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="patient-personality">Primary personality</label>
+                  <select
+                    id="patient-personality"
+                    value={primaryPersonality}
+                    onChange={(event) => setPrimaryPersonality(event.target.value)}
+                    disabled={saving}
+                  >
+                    <option value="">Cooperative</option>
+                    {PERSONALITIES.map(([value, label]) => (
+                      <option key={value} value={value} disabled={value === secondaryPersonality}>{label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="patient-secondary-personality">Secondary personality</label>
+                  <select
+                    id="patient-secondary-personality"
+                    value={secondaryPersonality}
+                    onChange={(event) => setSecondaryPersonality(event.target.value)}
+                    disabled={saving}
+                  >
+                    <option value="">None</option>
+                    {PERSONALITIES.map(([value, label]) => (
+                      <option key={value} value={value} disabled={value === primaryPersonality}>{label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="patient-pace">Speech pace</label>
+                  <select id="patient-pace" name="speech_pace" disabled={saving}>
+                    <option value="">Match persona</option>
+                    <option value="slow">Slow</option>
+                    <option value="natural">Natural</option>
+                    <option value="brisk">Brisk</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="patient-intensity">Speech expression</label>
+                  <select id="patient-intensity" name="speech_intensity" disabled={saving}>
+                    <option value="">Match persona</option>
+                    <option value="subtle">Subtle</option>
+                    <option value="natural">Natural</option>
+                    <option value="expressive">Expressive</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="patient-accent">Accent (optional)</label>
+                  <input id="patient-accent" name="accent" placeholder="e.g. Austrian German" maxLength={100} disabled={saving} />
+                </div>
+                <div className="field">
+                  <label htmlFor="patient-speech-style">Additional speech direction (optional)</label>
+                  <input id="patient-speech-style" name="speech_style" placeholder="e.g. Brief pauses before answering" maxLength={200} disabled={saving} />
+                </div>
+              </div>
+            </details>
 
             <div className="button-row">
               <button type="submit" disabled={!name.trim() || !age || !selectedDisease || saving || loading || Boolean(loadError)}>

@@ -17,12 +17,23 @@ export type Disease = {
   disease_name: string;
 };
 
+export type PatientVoiceProfile = {
+  language?: "en" | "de";
+  personality?: string[];
+  voice?: string;
+  accent?: string;
+  speech_style?: string;
+  speech_pace?: "slow" | "natural" | "brisk";
+  speech_intensity?: "subtle" | "natural" | "expressive";
+};
+
 export type CreatePatientInput = {
   name: string;
   age: number;
   gender: string;
   disease_id: number;
   public_briefing?: string;
+  profile?: PatientVoiceProfile;
 };
 
 export type StudentScoreRecord = {

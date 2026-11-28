@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, ApiError, readableError, type CaseGuide, type Session, type Turn } from "../lib/api";
+import { LiveConsultation, LiveTransportError, type ConsultationSubmission, type LiveStatus } from "../lib/live-consultation";
+import { createSpeechPlayer, prepareLiveAudio } from "../lib/live-speech";
 import { MAX_RECORDING_MS, playPatient, startRecording, stopPlayback, voiceInputSupported, type Recorder } from "../lib/voice";
 import { Transcript } from "./transcript";
 
-type TextSubmission = { kind: "text"; id: string; text: string };
-type RecordingSubmission = { kind: "audio"; id: string; blob: Blob };
+type TextSubmission = Extract<ConsultationSubmission, { kind: "text" }>;
+type RecordingSubmission = Extract<ConsultationSubmission, { kind: "audio" }>;
 type DiagnosisSubmission = { diagnosis: string; student_name: string };
 
 export function Consultation({ id }: { id: string }) {
@@ -27,13 +29,15 @@ export function Consultation({ id }: { id: string }) {
   const [retryAudio, setRetryAudio] = useState<RecordingSubmission | null>(null);
   const [voiceOutputEnabled, setVoiceOutputEnabled] = useState(true);
   const [speakingTurnId, setSpeakingTurnId] = useState<string | null>(null);
+  const [liveStatus, setLiveStatus] = useState<LiveStatus>("connecting");
 
   const inFlight = useRef(false);
   const lastText = useRef<TextSubmission | null>(null);
   const recorder = useRef<Recorder | null>(null);
-  const recorderAttempt = useRef<symbol | null>(null);
+  const recorderAttempt = useRef<string | null>(null);
   const recordingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const activePlayback = useRef<{ turnId: string } | null>(null);
+  const activePlayback = useRef<{ turnId: string; stop?: () => void } | null>(null);
+  const live = useRef<LiveConsultation | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -41,6 +45,13 @@ export function Consultation({ id }: { id: string }) {
     api.session(id, signal).then(async (saved) => {
       if (signal.aborted) return;
       setSession(saved);
+      if (saved.status === "active") {
+        const client = new LiveConsultation(id, (status) => {
+          if (!signal.aborted) setLiveStatus(status);
+        });
+        live.current = client;
+        void client.connect().catch(() => {});
+      }
       if (saved.participant_role === "doctor") {
         try {
           const caseGuide = await api.caseGuide(id, signal);
@@ -61,19 +72,51 @@ export function Consultation({ id }: { id: string }) {
     }
     return () => {
       controller.abort();
+      inFlight.current = false;
       recorderAttempt.current = null;
       if (recordingTimer.current) clearTimeout(recordingTimer.current);
       recorder.current?.cancel();
       recorder.current = null;
+      live.current?.close();
+      live.current = null;
+      activePlayback.current?.stop?.();
       activePlayback.current = null;
       stopPlayback();
     };
   }, [id]);
 
   function stopAudio() {
+    activePlayback.current?.stop?.();
     activePlayback.current = null;
     stopPlayback();
     setSpeakingTurnId(null);
+  }
+
+  function playbackForTurn(turn: Turn) {
+    stopAudio();
+    const playback: { turnId: string; stop?: () => void } = { turnId: turn.turn_id };
+    activePlayback.current = playback;
+    setSpeakingTurnId(turn.turn_id);
+    const complete = () => {
+      if (activePlayback.current === playback) {
+        activePlayback.current = null;
+        setSpeakingTurnId(null);
+      }
+    };
+    const play = (url = api.speechUrl(id, turn.turn_id)) =>
+      activePlayback.current === playback ? playPatient(url, turn.text, session?.language) : Promise.resolve();
+    return { playback, play, complete };
+  }
+
+  function liveSpeech(turn: Turn) {
+    const { playback, play, complete } = playbackForTurn(turn);
+    const player = createSpeechPlayer({
+      play,
+      complete,
+      interrupted: () => setError("Audio was interrupted. Select Listen to replay the saved reply."),
+    });
+    playback.stop = player.stop;
+    return player;
   }
 
   function speakTurn(turn: Turn) {
@@ -81,15 +124,15 @@ export function Consultation({ id }: { id: string }) {
       stopAudio();
       return;
     }
-    const playback = { turnId: turn.turn_id };
-    activePlayback.current = playback;
-    setSpeakingTurnId(turn.turn_id);
-    void playPatient(api.speechUrl(id, turn.turn_id), turn.text, session?.language).finally(() => {
-      if (activePlayback.current === playback) {
-        activePlayback.current = null;
-        setSpeakingTurnId(null);
-      }
-    });
+    prepareLiveAudio();
+    const client = live.current;
+    if (client && session?.status === "active") {
+      const player = liveSpeech(turn);
+      void client.requestSpeech(turn.turn_id, player).catch(player.fail);
+      return;
+    }
+    const { play, complete } = playbackForTurn(turn);
+    void play().finally(complete);
   }
 
   function begin(action: "send" | "finish" | "refresh") {
@@ -106,12 +149,24 @@ export function Consultation({ id }: { id: string }) {
     setBusy(null);
   }
 
-  async function sendTurn(submission: TextSubmission | RecordingSubmission) {
+  async function sendTurn(submission: ConsultationSubmission) {
     if (!begin("send")) return;
+    const client = live.current;
     try {
-      const pair = submission.kind === "text"
-        ? await api.exchange(id, submission.id, submission.text)
-        : await api.audioExchange(id, submission.id, submission.blob);
+      const overHttp = () => submission.kind === "text"
+        ? api.exchange(id, submission.id, submission.text)
+        : api.audioExchange(id, submission.id, submission.blob);
+      let streamed = false;
+      const pair = client
+        ? await client.sendTurn(submission, voiceOutputEnabled ? liveSpeech : undefined).then((saved) => {
+          streamed = true;
+          return saved;
+        }).catch((cause) => {
+          if (!(cause instanceof LiveTransportError) || live.current !== client) throw cause;
+          return overHttp();
+        })
+        : await overHttp();
+      if (live.current !== client) return;
       setSession((current) => {
         if (!current) return current;
         const turns = new Map(current.turns.map((turn) => [turn.turn_id, turn]));
@@ -125,21 +180,26 @@ export function Consultation({ id }: { id: string }) {
       } else {
         setRetryAudio(null);
       }
-      if (voiceOutputEnabled) speakTurn(pair.patient_turn);
+      if (voiceOutputEnabled && !streamed) {
+        const { play, complete } = playbackForTurn(pair.patient_turn);
+        void play().finally(complete);
+      }
     } catch (cause) {
+      if (live.current !== client) return;
       setError(readableError(cause));
       if (submission.kind === "audio") {
         const rejected = cause instanceof ApiError && (cause.status < 500 || cause.status === 503);
         setRetryAudio(rejected ? null : submission);
       }
     } finally {
-      complete();
+      if (live.current === client) complete();
     }
   }
 
   function sendMessage() {
     const question = text.trim();
     if (!question || recording || retryAudio || inFlight.current) return;
+    if (voiceOutputEnabled) prepareLiveAudio();
     const previous = lastText.current;
     const submission: TextSubmission = previous?.text === question
       ? previous
@@ -155,14 +215,14 @@ export function Consultation({ id }: { id: string }) {
     recorder.current = null;
     const attempt = recorderAttempt.current;
     const blob = await active.stop();
-    if (recorderAttempt.current !== attempt) return;
+    if (!attempt || recorderAttempt.current !== attempt) return;
     recorderAttempt.current = null;
     setRecording(null);
     if (!blob) {
       setError("The recording was too short. Try again or type your question.");
       return;
     }
-    await sendTurn({ kind: "audio", id: crypto.randomUUID(), blob });
+    await sendTurn({ kind: "audio", id: attempt, blob, streamed: active.streamed });
   }
 
   async function toggleRecording() {
@@ -171,13 +231,20 @@ export function Consultation({ id }: { id: string }) {
       return;
     }
     if (!micEnabled || inFlight.current || recorderAttempt.current || retryAudio) return;
-    const attempt = Symbol();
+    prepareLiveAudio();
+    const attempt = crypto.randomUUID();
     recorderAttempt.current = attempt;
     setRecording("opening");
     setError("");
     stopAudio();
     try {
-      const active = await startRecording();
+      const client = live.current;
+      const active = await startRecording(client?.maxPcmBytes ? {
+        maxBytes: client.maxPcmBytes,
+        open: () => client.startRecording(attempt, voiceOutputEnabled),
+        append: (chunk) => client.appendRecording(attempt, chunk),
+        cancel: () => client.cancelRecording(attempt),
+      } : undefined);
       if (recorderAttempt.current !== attempt) {
         active.cancel();
         return;
@@ -234,7 +301,7 @@ export function Consultation({ id }: { id: string }) {
           {isDoctor ? "← Back to Doctor Dashboard" : "← Back to Patient List"}
         </Link>
         <h1>{session?.patient_name ? `Interview: ${session.patient_name}` : "Patient Consultation"}</h1>
-        <p>Speak or type questions to the simulated patient. Both are saved in your transcript.</p>
+        <p>Speak or type questions to the simulated patient. Both are saved in your transcript. The patient voice is AI-generated.</p>
       </section>
 
       {isDoctor && (
@@ -257,8 +324,11 @@ export function Consultation({ id }: { id: string }) {
         <section className="chat-shell">
           <div className="chat-topbar">
             <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
-              <span className="live-dot" aria-hidden="true" />
+              {liveStatus === "ready" && session.status === "active" && <span className="live-dot" aria-hidden="true" />}
               <strong style={{ fontSize: "0.94rem", color: "var(--navy)" }}>{session.patient_name ?? "Virtual Patient"}</strong>
+              {session.status === "active" && <span className="badge" role="status">
+                {liveStatus === "ready" ? "Live connected" : liveStatus === "fallback" ? "Standard connection" : "Connecting live…"}
+              </span>}
               {speakingTurnId && <span className="badge primary">Patient speaking…</span>}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
@@ -277,7 +347,7 @@ export function Consultation({ id }: { id: string }) {
             </div>
           </div>
 
-          <Transcript turns={session.turns} onSpeakTurn={recording ? undefined : speakTurn} speakingTurnId={speakingTurnId} />
+          <Transcript turns={session.turns} onSpeakTurn={recording || busy ? undefined : speakTurn} speakingTurnId={speakingTurnId} />
 
           {session.status === "finished" ? (
             <div className="composer"><Link className="button" href={"/debrief/" + id}>View Assessment →</Link></div>
@@ -312,7 +382,9 @@ export function Consultation({ id }: { id: string }) {
             <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
               {recording && (
                 <div className="voice-status-bar listening" role="status">
-                  {recording === "opening" ? "Opening microphone…" : "Listening… Select Stop Speaking to send."}
+                  {recording === "opening" ? "Opening microphone…" : recorder.current?.streamed
+                    ? "Listening live… Select Stop Speaking to send."
+                    : "Recording… Select Stop Speaking to send."}
                 </div>
               )}
               {retryAudio && (

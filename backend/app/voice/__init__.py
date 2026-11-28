@@ -1,8 +1,4 @@
-"""Speech-to-text, patient language model and text-to-speech for VIP.
-
-Everything here is optional. Without an API key the app keeps using the authored
-patient in ``backend/app/patient.py``.
-"""
+"""OpenAI speech recognition, patient dialogue, and voice rendering for VIP."""
 
 from .config import VoiceConfig
 from .errors import VoiceUnavailable

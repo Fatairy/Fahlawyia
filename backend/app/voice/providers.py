@@ -13,10 +13,15 @@ import json
 import logging
 import threading
 from collections.abc import Callable, Iterator
-from typing import Any, Protocol, TypeVar
+from contextlib import contextmanager
+from typing import Any, Literal, Protocol, TypeVar
 
 from .config import VoiceConfig
 from .errors import VoiceUnavailable
+from .realtime import (
+    CLINICAL_CONTEXT, PCM_RATE, LiveTranscription, realtime_session, render_speech,
+    select_realtime_voice, spoken_words,
+)
 
 log = logging.getLogger("vip.voice")
 T = TypeVar("T")
@@ -25,7 +30,8 @@ T = TypeVar("T")
 # check the provider's pricing page.
 LLM_PRICE_PER_M = {"gpt-5-mini": (0.25, 2.0), "gpt-4.1-mini": (0.40, 1.60), "gpt-4o-mini": (0.15, 0.60)}
 LLM_PRICE_DEFAULT = (0.50, 2.0)  # unknown model: assume a bit more than the cheap tier
-STT_PER_MINUTE = 0.005
+STT_PER_MINUTE = 0.0045
+LIVE_STT_PER_MINUTE = 0.017
 TTS_PER_MINUTE = 0.015
 WEBM_BYTES_PER_SECOND = 4_000  # ~32 kbit/s Opus, to estimate duration from size
 SPOKEN_CHARS_PER_SECOND = 15
@@ -58,6 +64,7 @@ class OpenAIVoice:
     def __init__(self, config: VoiceConfig) -> None:
         self.config = config
         self.enabled = config.enabled
+        self.live_transcription_enabled = self.enabled and bool(config.live_stt_model)
         self._client: Any = None
         self._lock = threading.Lock()
         self._spent = 0.0
@@ -120,15 +127,20 @@ class OpenAIVoice:
             seen = {model.id for model in client.models.list()}
         except Exception as error:
             raise VoiceUnavailable("Could not list models for this key.") from error
-        stages = {"llm": self.config.llm_models, "stt": self.config.stt_models, "tts": self.config.tts_models}
+        stages = {
+            "llm": self.config.llm_models,
+            "stt": self.config.stt_models,
+            "live_stt": (self.config.live_stt_model,) if self.live_transcription_enabled else (),
+            "tts": self.config.tts_models,
+        }
         return {
             stage: {name: name in seen for name in names} for stage, names in stages.items()
-        } | {"note": "False means the key cannot list that model; the fallback list skips it."}
+        } | {"note": "Listing a model does not verify a successful request to its endpoint."}
 
     # -- speech to text ---------------------------------------------------
     def transcribe(self, audio: bytes, content_type: str, hint: str, language: str = "en") -> str:
         client = self._sdk()
-        extension = "mp4" if "mp4" in content_type else "ogg" if "ogg" in content_type else "webm"
+        extension = content_type.split("/", 1)[-1]
 
         def attempt(model: str) -> str:
             buffer = io.BytesIO(audio)
@@ -136,9 +148,9 @@ class OpenAIVoice:
             result = client.audio.transcriptions.create(
                 model=model,
                 file=buffer,
-                language=language,
-                prompt=hint,  # vocabulary hint: clinical words are recognised more reliably
+                prompt=hint or CLINICAL_CONTEXT[language],
                 response_format="json",
+                **({"languages": [language]} if model == "gpt-transcribe" else {"language": language}),
             )
             return (getattr(result, "text", "") or "").strip()
 
@@ -148,8 +160,25 @@ class OpenAIVoice:
             raise
         except Exception as error:
             raise VoiceUnavailable("Speech recognition failed.") from error
-        self._charge("stt_calls", len(audio) / WEBM_BYTES_PER_SECOND / 60 * STT_PER_MINUTE)
+        seconds = max(0, len(audio) - 44) / (PCM_RATE * 2) if extension == "wav" else len(audio) / WEBM_BYTES_PER_SECOND
+        self._charge("stt_calls", seconds / 60 * STT_PER_MINUTE)
         return text
+
+    @contextmanager
+    def start_live_transcription(self, language: str) -> Iterator[LiveTranscription]:
+        self._sdk()
+        if not self.live_transcription_enabled:
+            raise VoiceUnavailable("Live transcription is disabled.")
+        with realtime_session(self.config.api_key, self.config.timeout_s, intent="transcription") as session:
+            model = self.config.live_stt_model
+            turn = LiveTranscription(session, model, language)
+            self._working["live_stt"] = model
+            try:
+                yield turn
+            finally:
+                if turn.bytes_sent:
+                    rate = STT_PER_MINUTE if model == "gpt-transcribe" else LIVE_STT_PER_MINUTE
+                    self._charge("stt_calls", turn.bytes_sent / (PCM_RATE * 2) / 60 * rate)
 
     # -- patient brain ----------------------------------------------------
     def chat_json(self, system: str, messages: list[dict[str, str]]) -> dict[str, Any]:
@@ -200,6 +229,28 @@ class OpenAIVoice:
         return data if isinstance(data, dict) else {}
 
     # -- text to speech ---------------------------------------------------
+    def consultation_speech(
+        self, text: str, instructions: str, voice: str | None = None,
+    ) -> tuple[Literal["pcm16", "mp3"], Iterator[bytes]]:
+        self._sdk()
+        realtime_models = tuple(model for model in self.config.tts_models if model.startswith("gpt-realtime"))
+        for model in realtime_models:
+            try:
+                selected = select_realtime_voice(voice or self.config.tts_voice, self.config.tts_voice)
+                with realtime_session(self.config.api_key, self.config.timeout_s, model=model) as session:
+                    chunks, transcript, usage = render_speech(session, text, instructions, selected)
+                self._charge("tts_calls", realtime_speech_cost(model, usage, sum(map(len, chunks))))
+                if spoken_words(transcript) != spoken_words(text):
+                    log.info("OpenAI Realtime speech differed from the approved text.")
+                    continue
+                self._working["tts"] = model
+                return "pcm16", iter(chunks)
+            except VoiceUnavailable:
+                log.warning("OpenAI Realtime speech was unavailable for %s.", model)
+        if any(not model.startswith("gpt-realtime") for model in self.config.tts_models):
+            return "mp3", self.stream_speech(text, instructions, voice)
+        raise VoiceUnavailable("Could not synthesize the approved patient reply.")
+
     def stream_speech(self, text: str, instructions: str, voice: str | None = None) -> Iterator[bytes]:
         client = self._sdk()
 
@@ -216,7 +267,8 @@ class OpenAIVoice:
             return manager, manager.__enter__()
 
         try:
-            manager, response = self._first_working("tts", self.config.tts_models, attempt)
+            models = tuple(model for model in self.config.tts_models if not model.startswith("gpt-realtime"))
+            manager, response = self._first_working("tts", models, attempt)
         except VoiceUnavailable:
             raise
         except Exception as error:
@@ -228,3 +280,15 @@ class OpenAIVoice:
             raise VoiceUnavailable("Speech synthesis failed.") from error
         finally:
             manager.__exit__(None, None, None)
+
+
+def realtime_speech_cost(model: str, usage: dict, audio_bytes: int) -> float:
+    if model != "gpt-realtime-2.1-mini" or not usage:
+        return audio_bytes / (PCM_RATE * 2) / 60 * TTS_PER_MINUTE
+    input_tokens = usage.get("input_token_details") or {}
+    output_tokens = usage.get("output_token_details") or {}
+    return (
+        input_tokens.get("text_tokens", 0) * 0.60
+        + output_tokens.get("text_tokens", 0) * 2.40
+        + output_tokens.get("audio_tokens", 0) * 20.00
+    ) / 1_000_000

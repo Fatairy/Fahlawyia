@@ -60,7 +60,7 @@ curl -fsS -X POST "$VIP_SESSION_URL/finish" |
   jq '{status, debrief_status, asked: .debrief.asked, elicited: .debrief.elicited, missed: .debrief.missed}'
 ```
 
-Finish returns `status: "finished"` and `debrief_status: "checklist"` when the optional feedback model is unset. `eye_symptoms` appears under `debrief.missed`. The `park` item cites the patient turn that answered the trigger question. GET returns the same saved transcript and feedback.
+Finish returns `status: "finished"` and `debrief_status: "checklist"` when `VIP_FEEDBACK_MODEL=` or coaching fails validation. `eye_symptoms` appears under `debrief.missed`. The `park` item cites the patient turn that answered the trigger question. GET returns the same saved transcript and feedback.
 
 ```sh
 jq -c '.negative_examples.late_turn' "$VIP_FIXTURE" |
@@ -87,7 +87,7 @@ Supply `OPENAI_API_KEY` in the backend environment. Run the following from the r
 
 ```sh
 uv sync --locked --extra voice
-VIP_PATIENT_MODEL=gpt-4.1-mini VIP_FEEDBACK_MODEL=gpt-5-mini \
+VIP_PATIENT_MODEL=gpt-4.1-mini VIP_FEEDBACK_MODEL=gpt-6.2-sol \
   uv run --locked --extra voice uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 

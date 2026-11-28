@@ -7,12 +7,18 @@ from .patient import normalize
 
 
 def build_published_case(draft: NewCase) -> CaseFile:
+    german = draft.profile.language == "de"
     topics = {"complaint", "presenting complaint"}
+    complaint_aliases = ["what brings you in", "what brings you in today", "how can I help", "what's bothering you"]
+    if german:
+        complaint_aliases.extend([
+            "Was führt Sie zu mir?", "Was führt Sie heute zu mir?", "Wie kann ich Ihnen helfen?", "Welche Beschwerden haben Sie?",
+        ])
     facts = {
         "complaint": Fact(
             topic="complaint",
             line=draft.presenting_complaint,
-            aliases=["what brings you in", "what brings you in today", "how can I help", "what's bothering you"],
+            aliases=complaint_aliases,
         ),
     }
     checklist = []
@@ -34,9 +40,9 @@ def build_published_case(draft: NewCase) -> CaseFile:
         name=draft.profile.name,
         age=draft.profile.age,
         gender=draft.profile.gender,
-        opening_line="Hi. Thanks for seeing me.",
+        opening_line="Guten Tag. Danke, dass Sie sich Zeit nehmen." if german else "Hi. Thanks for seeing me.",
         persona=draft.persona,
-        voice_direction="Speak naturally in everyday English.",
+        voice_direction="Speak naturally in everyday German." if german else "Speak naturally in everyday English.",
         profile=draft.profile,
         facts=facts,
         checklist=checklist,
@@ -58,20 +64,27 @@ def build_patient_case(
         "age": patient.age if patient.age <= 120 else None,
         "gender": gender if gender in ("female", "male") else patient.profile.gender,
     })
+    german = patient_profile.language == "de"
+    default_briefing = (
+        f"{patient.name}, {patient.age} Jahre alt, kommt zu einer fiktiven Sprechstunde."
+        if german else f"{patient.name}, age {patient.age}, has arrived for a fictional consultation."
+    )
     profile = {
         "title": patient.name,
-        "public_briefing": patient.public_briefing or (
-            f"{patient.name}, age {patient.age}, has arrived for a fictional consultation."
-        ),
+        "public_briefing": patient.public_briefing or default_briefing,
         "name": patient.name,
         "age": patient.age,
         "gender": patient.gender,
         "persona": f"A fictional patient named {patient.name}, age {patient.age}, gender {patient.gender}.",
+        "voice_direction": "Speak naturally in everyday German." if german else "Speak naturally in everyday English.",
         "disease": patient.disease,
         "disease_id": patient.disease_id,
         "profile": patient_profile,
     }
-    if diagnosis_key(patient.disease) == diagnosis_key(starter.disease or ""):
+    if (
+        patient_profile.language == starter.profile.language
+        and diagnosis_key(patient.disease or "") == diagnosis_key(starter.disease or "")
+    ):
         return starter.model_copy(update={**profile, "case_id": str(uuid4())})
 
     def make_case(details: PatientScenario) -> CaseFile:
@@ -81,6 +94,7 @@ def build_patient_case(
             persona=profile["persona"],
             presenting_complaint=details.presenting_complaint,
             facts=details.facts,
+            profile=patient_profile,
         )).model_copy(update=profile)
 
     if scenario is not None and patient.disease is not None:
@@ -94,6 +108,11 @@ def build_patient_case(
             except ValueError:
                 pass  # Fall back if the generated profile has duplicate or reserved topics.
 
+    if german:
+        return make_case(PatientScenario(
+            presenting_complaint="Ich wollte darüber sprechen, wie es mir geht.",
+            facts=[NewCaseFact(topic="Alter", detail=f"Ich bin {patient.age} Jahre alt.", terms=["wie alt"])],
+        ))
     return make_case(PatientScenario(
         presenting_complaint="I wanted to talk about how I've been feeling.",
         facts=[NewCaseFact(topic="Age", detail=f"I'm {patient.age} years old.", terms=["how old"])],

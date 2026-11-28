@@ -34,18 +34,22 @@ uv run --locked python scripts/smoke_endpoints.py
 
 ## Enable the two model stages
 
-The patient model generates the opening greeting and every new consultation reply. The server matches learner questions to authorized case facts and gives the model only those facts, the patient persona, and recent dialogue. A separate model call checks the draft. If a verified reply is unavailable, the API returns a retryable `503` and saves no exchange. The optional feedback model runs after Finish using the saved transcript and recorded coverage. The server verifies each feedback quote against its cited student turn.
+The patient model generates the opening greeting and every new consultation reply. The server matches learner questions to authorized case facts and gives the model only those facts, the patient persona, and recent dialogue. A separate model call checks the draft. If a verified reply is unavailable, the API returns a retryable `503` and saves no exchange. GPT-6.2 Sol generates communication feedback after Finish using the saved transcript and recorded coverage. The server verifies each feedback quote against its cited student turn.
 
 Set model overrides in the backend environment if needed. The values below are examples to verify with your key.
 
 ```sh
 uv sync --locked --extra voice
 export VIP_PATIENT_MODEL=gpt-4.1-mini
-export VIP_FEEDBACK_MODEL=gpt-5-mini
+export VIP_FEEDBACK_MODEL=gpt-6.2-sol
 uv run --locked --extra voice uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Set `OPENAI_API_KEY` before starting. If `VIP_PATIENT_MODEL` is unset, patient generation uses the OpenAI model list configured by `VIP_LLM_MODEL`. If `VIP_FEEDBACK_MODEL` is unset, Finish still produces checklist feedback. The FastAPI log records `patient_reply mode=generated` for accepted openings and replies. Use fictional practice data. [OpenAI Docs for Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+Set `OPENAI_API_KEY` before starting. If `VIP_PATIENT_MODEL` is unset, patient generation uses the OpenAI model list configured by `VIP_LLM_MODEL`. To run with checklist feedback only, set `VIP_FEEDBACK_MODEL=`. The FastAPI log records model and token usage for Responses API requests. Use fictional practice data. [OpenAI Docs for Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+
+## Live voice and personas
+
+The browser opens a consultation WebSocket. Select **Speak** to stream microphone audio and **Stop Speaking** to submit the turn. The server saves the completed exchange and renders the reply with GPT-Realtime-2.1 mini. The student can switch to text if microphone input is unavailable. In **Doctor → Persona and voice**, combine archetypes and set a voice, accent, pace, and expression when creating a patient. [Voice setup and WebSocket protocol](docs/voice.md)
 
 ## Start a task
 

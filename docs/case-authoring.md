@@ -24,6 +24,15 @@ Publishing requires the doctor workspace cookie. A request without it receives H
   "title": "An ankle that hurts after walks",
   "public_briefing": "Sam visits a clinic because of ankle pain.",
   "persona": "Sam is practical and has a dry sense of humour.",
+  "profile": {
+    "language": "en",
+    "personality": ["matter_of_fact", "guarded"],
+    "voice": "marin",
+    "accent": "light regional English",
+    "speech_pace": "slow",
+    "speech_intensity": "subtle",
+    "speech_style": "Pause briefly before a sensitive answer."
+  },
   "presenting_complaint": "There is an ache around my ankle.",
   "facts": [
     {"topic": "Timing", "detail": "The ache began two weeks ago.", "terms": ["start", "how long"]},
@@ -32,4 +41,4 @@ Publishing requires the doctor workspace cookie. A request without it receives H
 }
 ```
 
-In the key-free preview, the patient uses the presenting complaint on a broad opening and releases private facts when a question matches their topic or related terms. A debrief for a doctor-authored case lists missed topics. The current model integration uses the same authorized facts and a separate feedback stage.
+Both the quick-create and full case endpoints accept the optional `profile`. The Doctor page lets authors combine two archetypes and set delivery controls. These settings affect tone and delivery. The presenting complaint and private facts still control what the patient can disclose. Preview the case to hear the chosen voice. [Voice setup](voice.md)
