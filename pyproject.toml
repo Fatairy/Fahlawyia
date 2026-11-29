@@ -12,6 +12,12 @@ dependencies = [
 
 [project.optional-dependencies]
 voice = ["openai>=2,<3"]
+avatar = [
+    "huggingface_hub>=0.31,<2",
+    "Pillow>=12,<13",
+    "httpx>=0.28,<1",
+    "imageio-ffmpeg>=0.6,<1",
+]
 
 [dependency-groups]
 dev = [

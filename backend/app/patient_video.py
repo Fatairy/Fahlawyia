@@ -149,11 +149,26 @@ def mp4_duration(path: Path) -> float:
     raise ValueError("Missing or invalid MP4 duration")
 
 
+def find_ffmpeg() -> str | None:
+    """FFmpeg on PATH, else the binary bundled by the optional imageio-ffmpeg package."""
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+    except ImportError:
+        return None
+    try:
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except RuntimeError:
+        return None
+
+
 class PatientVideos:
     def __init__(self, cache_dir: Path):
         self.cache_dir = cache_dir
         self.token = os.getenv("PRUNA_API_KEY", "").strip()
-        self.ffmpeg = shutil.which("ffmpeg")
+        self.ffmpeg = find_ffmpeg()
         self.pending: set[Path] = set()
         self.lock = Lock()
 

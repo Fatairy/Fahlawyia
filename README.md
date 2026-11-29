@@ -26,17 +26,20 @@ The frontend proxies API requests to FastAPI on port 8000. Set `VIP_API_URL` in 
 
 ## Enable patient avatars
 
-Install the image dependencies in the existing backend virtual environment. From PowerShell at the repository root:
+Install the image and video dependencies (including a bundled FFmpeg) into the uv environment:
 
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r backend/requirements-avatar.txt
+```bash
+uv sync --extra voice --extra avatar
+uv run --extra voice --extra avatar uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
+
+Without uv, `pip install -r backend/requirements-avatar.txt` installs the same packages.
 
 Set `HF_TOKEN` in `.env` using a Hugging Face access token with Inference Providers permission. See `.env.example` for the model and provider settings. Load `.env` into the backend process as usual and restart the backend. The student patient cards request 512 × 512 portraits on first view and reuse the cached PNGs on subsequent visits. Cards show initials if an image is unavailable.
 
 ## Enable talking patient video
 
-Install the avatar dependencies above and make sure `ffmpeg` is on the backend's PATH. Set
+Install the avatar dependencies above. The backend uses `ffmpeg` from PATH if present, otherwise the copy bundled with `imageio-ffmpeg`. Set
 `PRUNA_API_KEY` in the backend environment and restart it. The interview uses Pruna's
 `p-video-2-pro-avatar` at 480p for patient replies. It sends the generated patient portrait and
 saved reply text to Pruna, which supplies both the motion and the audio. The app caches each
