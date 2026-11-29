@@ -12,10 +12,11 @@ from typing import Literal
 from uuid import UUID
 from weakref import WeakValueDictionary
 
-from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, status
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request, Response, WebSocket, status
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
+from .avatar import AvatarUnavailable, cached_patient_avatar_png, patient_avatar_png
 from .cases import ScenarioUnavailable, build_patient_case, build_published_case, diagnosis_key
 from .debrief import coach_communication
 from .live import (
@@ -47,6 +48,7 @@ from .models import (
     TurnPair,
 )
 from .patient import PatientUnavailable, answer_turn, open_conversation
+from .patient_video import PatientVideos
 from .stats import build_stats
 from .storage import SessionConflict, SessionStore, UnknownCase, UnknownSession
 from .voice import OpenAIVoice, VoiceConfig, VoiceProvider, VoiceUnavailable
@@ -73,6 +75,7 @@ def create_app(
     if db_path is None:
         db_path = Path(os.environ.get("VIP_DB_PATH", BACKEND_DIR / ".data" / "vip.sqlite3"))
     store = SessionStore(db_path)
+    patient_videos = PatientVideos(db_path.parent / "patient-videos")
     if voice is None:
         voice = OpenAIVoice(VoiceConfig.from_env())
     if patient_model is None and voice.enabled:
@@ -164,6 +167,10 @@ def create_app(
     async def patient_unavailable(_request: Request, error: PatientUnavailable) -> JSONResponse:
         return JSONResponse(status_code=503, content={"detail": str(error)})
 
+    @api.exception_handler(AvatarUnavailable)
+    async def avatar_unavailable(_request: Request, error: AvatarUnavailable) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": str(error)})
+
     @api.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
@@ -192,6 +199,15 @@ def create_app(
             if case.case_id != STARTER_CASE_ID
         ]
         return {"cases": [public_starter, *other_cases, *store.published_cases()]}
+
+    @api.get("/cases/{case_id}/avatar")
+    def case_avatar(case_id: str) -> Response:
+        case = get_case(case_id, include_archived=False)
+        return Response(
+            patient_avatar_png(case),
+            media_type="image/png",
+            headers={"Cache-Control": "no-store"},
+        )
 
     @api.post("/cases", response_model=CaseSummary, status_code=201, response_model_exclude_none=True)
     def create_patient(request: Request, body: NewPatient) -> CaseSummary:
@@ -367,11 +383,41 @@ def create_app(
         validate_recording(audio, limit)
         return await run_in_threadpool(transcribe_turn, session_id, str(client_turn_id), bytes(audio), media_type, response)
 
-    def patient_line(session_id: str, turn_id: str) -> tuple[str, CaseFile]:
+    def saved_patient_turn(session_id: str, turn_id: str):
         session = store.get(session_id)
         turn = next((turn for turn in session.turns if turn.turn_id == turn_id and turn.role == "patient"), None)
         if turn is None:
             raise HTTPException(status_code=404, detail="Patient turn not found.")
+        return session, turn
+
+    @api.post("/sessions/{session_id}/turns/{turn_id}/video", status_code=202)
+    def start_patient_video(session_id: str, turn_id: str, tasks: BackgroundTasks) -> Response:
+        session, turn = saved_patient_turn(session_id, turn_id)
+        if not patient_videos.enabled:
+            raise HTTPException(status_code=503, detail="Patient video requires PRUNA_API_KEY.")
+        case = get_case(session.case_id)
+        portrait = patient_avatar_png(case)
+        path = patient_videos.path(session_id, turn_id, portrait)
+        if patient_videos.reserve(path):
+            tasks.add_task(patient_videos.generate, path, case, turn, portrait)
+        return Response(status_code=202)
+
+    @api.get("/sessions/{session_id}/turns/{turn_id}/video", response_class=FileResponse)
+    def read_patient_video(session_id: str, turn_id: str) -> Response:
+        session, _ = saved_patient_turn(session_id, turn_id)
+        portrait = cached_patient_avatar_png(get_case(session.case_id))
+        if portrait is None:
+            raise HTTPException(status_code=404, detail="Patient portrait is unavailable.")
+        path = patient_videos.path(session_id, turn_id, portrait)
+        headers = {"Cache-Control": "no-store"}
+        if patient_videos.is_pending(path):
+            return Response(status_code=202, headers=headers)
+        if path.is_file():
+            return FileResponse(path, media_type="video/mp4", headers=headers)
+        raise HTTPException(status_code=404, detail="Patient video could not be generated.")
+
+    def patient_line(session_id: str, turn_id: str) -> tuple[str, CaseFile]:
+        session, turn = saved_patient_turn(session_id, turn_id)
         if not voice.enabled:
             raise HTTPException(status_code=503, detail="Spoken replies are not configured.")
         return turn.text, get_case(session.case_id)
@@ -486,7 +532,7 @@ def create_app(
 
     @api.get("/voice/status")
     def voice_status() -> dict:
-        return {"enabled": voice.enabled, **voice.usage()}
+        return {"enabled": voice.enabled, "video_avatar_enabled": patient_videos.enabled, **voice.usage()}
 
     @api.post("/sessions/{session_id}/finish", response_model=Session, response_model_by_alias=False)
     def finish_session(session_id: str, body: DiagnosisSubmission | None = None) -> Session:
