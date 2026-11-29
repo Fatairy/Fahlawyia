@@ -204,6 +204,71 @@ class ScoreEntry(BaseModel):
     difficulty: Difficulty = "easy"
 
 
+class SkillAverages(BaseModel):
+    """Average share (0-100) of the available points students earned in each part of the score."""
+
+    diagnosis: float | None = None
+    history_coverage: float | None = None
+    facts_elicited: float | None = None
+    question_technique: float | None = None
+
+
+class DifficultyStats(BaseModel):
+    difficulty: Difficulty
+    consultations: int
+    average_score: float | None = None
+
+
+class TopicMiss(BaseModel):
+    topic: str
+    question: str | None = None
+    missed: int
+    share: float
+
+
+class WrongDiagnosis(BaseModel):
+    diagnosis: str
+    count: int
+
+
+class CaseStats(BaseModel):
+    case_id: str
+    patient_name: str
+    title: str
+    disease: str | None = None
+    consultations: int
+    scored: int
+    average_score: float | None = None
+    best_score: int | None = None
+    lowest_score: int | None = None
+    diagnosis_accuracy: float | None = None
+    average_questions: float | None = None
+    average_minutes: float | None = None
+    skills: SkillAverages
+    by_difficulty: list[DifficultyStats]
+    most_missed_topics: list[TopicMiss]
+    wrong_diagnoses: list[WrongDiagnosis]
+
+
+class StatsOverview(BaseModel):
+    consultations: int
+    scored: int
+    students: int
+    average_score: float | None = None
+    diagnosis_accuracy: float | None = None
+    average_questions: float | None = None
+    average_minutes: float | None = None
+    skills: SkillAverages
+    by_difficulty: list[DifficultyStats]
+    open_question_rate: float | None = None
+    follow_up_rate: float | None = None
+
+
+class DoctorStats(BaseModel):
+    overview: StatsOverview
+    cases: list[CaseStats]
+
+
 class NewTurn(BaseModel):
     client_turn_id: RequestID
     text: Text

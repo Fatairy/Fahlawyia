@@ -190,6 +190,7 @@ export default function DoctorDashboardPage() {
         </p>
         <h1>Doctor Dashboard</h1>
         <p>Create virtual patients and review student consultation scores.</p>
+        <Link className="button insights-link" href="/doctor/insights">📊 View class insights →</Link>
       </section>
 
       <div className="doctor-stack">
@@ -382,7 +383,10 @@ export default function DoctorDashboardPage() {
 
         {/* 2. Student Scores Table */}
         <section className="panel">
-          <h2>Student Scores</h2>
+          <div className="panel-head">
+            <h2>Student Scores</h2>
+            <Link href="/doctor/insights">Average scores and trends →</Link>
+          </div>
           {loading ? <p role="status">Loading scores…</p> : loadError ? null : scores.length === 0 ? (
             <p className="note">
               No completed student consultations yet. Switch to the Student view to run an

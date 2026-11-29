@@ -16,6 +16,7 @@ from .models import (
     Session, Symptom, Turn, TurnPair,
 )
 from .patient import PatientReply
+from .stats import ConsultationRecord
 
 
 class UnknownSession(Exception):
@@ -366,6 +367,42 @@ class SessionStore:
                 """
             ).fetchall()
             return [ScoreEntry.model_validate(dict(row)) for row in rows]
+
+    def consultation_records(self) -> list[ConsultationRecord]:
+        """Every finished student consultation, with its score when one was submitted."""
+        with self.connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT sessions.case_id, sessions.difficulty, sessions.created_at, sessions.finished_at,
+                       consultation_feedback.feedback_json,
+                       session_scores.student_name, session_scores.score, session_scores.diagnosis_matched,
+                       session_scores.guessed_disease, session_scores.score_breakdown_json,
+                       (SELECT COUNT(*) FROM turns
+                        WHERE turns.session_id = sessions.session_id AND turns.role = 'student') AS questions
+                FROM sessions
+                JOIN consultation_feedback USING (session_id)
+                LEFT JOIN session_scores USING (session_id)
+                WHERE sessions.participant_role = 'student' AND sessions.finished_at IS NOT NULL
+                ORDER BY sessions.finished_at
+                """
+            ).fetchall()
+        return [
+            ConsultationRecord(
+                case_id=row["case_id"],
+                difficulty=row["difficulty"],
+                created_at=row["created_at"],
+                finished_at=row["finished_at"],
+                questions=row["questions"],
+                feedback=ConsultationFeedback.model_validate_json(row["feedback_json"]),
+                student_name=row["student_name"],
+                score=row["score"],
+                diagnosis_matched=None if row["diagnosis_matched"] is None else bool(row["diagnosis_matched"]),
+                guessed_disease=row["guessed_disease"],
+                breakdown=ScoreBreakdown.model_validate_json(row["score_breakdown_json"])
+                if row["score_breakdown_json"] else None,
+            )
+            for row in rows
+        ]
 
     def save_model_feedback(self, session_id: str, communication: Communication) -> Session:
         with self.connect(write=True) as connection:

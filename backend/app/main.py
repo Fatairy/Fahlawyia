@@ -34,6 +34,7 @@ from .models import (
     Disease,
     DiseaseSymptoms,
     DoctorCaseSummary,
+    DoctorStats,
     GuideFinding,
     GuideQuestion,
     NewCase,
@@ -46,6 +47,7 @@ from .models import (
     TurnPair,
 )
 from .patient import PatientUnavailable, answer_turn, open_conversation
+from .stats import build_stats
 from .storage import SessionConflict, SessionStore, UnknownCase, UnknownSession
 from .voice import OpenAIVoice, VoiceConfig, VoiceProvider, VoiceUnavailable
 from .voice.patient_llm import voice_patient_models
@@ -257,6 +259,17 @@ def create_app(
         require_workspace(request)
         response.headers["Cache-Control"] = "no-store"
         return store.scores()
+
+    @api.get("/doctor/stats", response_model=DoctorStats)
+    def doctor_stats(request: Request, response: Response) -> DoctorStats:
+        """Average scores, diagnosis accuracy, and commonly missed topics per case."""
+        require_workspace(request)
+        response.headers["Cache-Control"] = "no-store"
+
+        def find_case(case_id: str) -> CaseFile | None:
+            return bundled_cases.get(case_id) or store.read_published_case(case_id, include_archived=True)
+
+        return build_stats(store.consultation_records(), find_case)
 
     @api.post("/sessions", response_model=Session, status_code=status.HTTP_201_CREATED, response_model_by_alias=False)
     def start_session(body: NewSession) -> Session:

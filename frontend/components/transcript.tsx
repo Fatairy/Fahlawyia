@@ -22,6 +22,8 @@ type TranscriptProps = {
   speakingTurnId?: string | null;
   pending?: PendingExchange | null;
   reveal?: RevealState | null;
+  /** Briefly emphasise a turn the reader jumped to. */
+  highlightTurnId?: string | null;
 };
 
 function ThinkingDots({ label }: { label: string }) {
@@ -52,7 +54,7 @@ function TypedText({ text }: { text: string }) {
   );
 }
 
-export function Transcript({ turns, onSpeakTurn, speakingTurnId, pending, reveal }: TranscriptProps) {
+export function Transcript({ turns, onSpeakTurn, speakingTurnId, pending, reveal, highlightTurnId }: TranscriptProps) {
   const listRef = useRef<HTMLOListElement | null>(null);
   const studentText = pending?.studentText ?? "";
 
@@ -77,7 +79,8 @@ export function Transcript({ turns, onSpeakTurn, speakingTurnId, pending, reveal
         const isSpeakingThis = speakingTurnId === turn.turn_id;
         const revealing = reveal?.turnId === turn.turn_id ? reveal.phase : null;
         return (
-          <li className={"turn " + turn.role} key={turn.turn_id} id={"turn-" + turn.turn_id}>
+          <li className={"turn " + turn.role + (highlightTurnId === turn.turn_id ? " highlighted" : "")}
+            key={turn.turn_id} id={"turn-" + turn.turn_id}>
             <div className="turn-header">
               <span className="turn-label">
                 {turn.role === "student" ? "You (Student)" : "Virtual Patient"} · #{turn.seq}

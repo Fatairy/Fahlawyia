@@ -52,7 +52,7 @@ type ScoreComponent = {
   evidence_turn_ids: string[];
 };
 
-type ScoreBreakdown = {
+export type ScoreBreakdown = {
   diagnosis: ScoreComponent;
   history_coverage: ScoreComponent;
   facts_elicited: ScoreComponent;
@@ -102,6 +102,51 @@ export type Session = {
   diagnosis_matched: boolean | null;
   score: number | null;
   score_breakdown: ScoreBreakdown | null;
+};
+
+export type SkillAverages = {
+  diagnosis: number | null;
+  history_coverage: number | null;
+  facts_elicited: number | null;
+  question_technique: number | null;
+};
+
+export type DifficultyStats = { difficulty: Difficulty; consultations: number; average_score: number | null };
+
+export type CaseStats = {
+  case_id: string;
+  patient_name: string;
+  title: string;
+  disease: string | null;
+  consultations: number;
+  scored: number;
+  average_score: number | null;
+  best_score: number | null;
+  lowest_score: number | null;
+  diagnosis_accuracy: number | null;
+  average_questions: number | null;
+  average_minutes: number | null;
+  skills: SkillAverages;
+  by_difficulty: DifficultyStats[];
+  most_missed_topics: { topic: string; question: string | null; missed: number; share: number }[];
+  wrong_diagnoses: { diagnosis: string; count: number }[];
+};
+
+export type DoctorStats = {
+  overview: {
+    consultations: number;
+    scored: number;
+    students: number;
+    average_score: number | null;
+    diagnosis_accuracy: number | null;
+    average_questions: number | null;
+    average_minutes: number | null;
+    skills: SkillAverages;
+    by_difficulty: DifficultyStats[];
+    open_question_rate: number | null;
+    follow_up_rate: number | null;
+  };
+  cases: CaseStats[];
 };
 
 export type CaseGuide = {
@@ -163,6 +208,7 @@ export const api = {
   diseases: (signal?: AbortSignal) => request<Disease[]>("/diseases", { signal }),
   createPatient: (input: CreatePatientInput) => post<ClinicalCase>("/cases", input),
   scores: (signal?: AbortSignal) => request<StudentScoreRecord[]>("/scores", { signal }),
+  doctorStats: (signal?: AbortSignal) => request<DoctorStats>("/doctor/stats", { signal }),
   start: (caseId: string, role: ParticipantRole = "student", difficulty: Difficulty = "medium") =>
     post<Session>("/sessions", { case_id: caseId, participant_role: role, difficulty }),
   session: (id: string, signal?: AbortSignal) => request<Session>(sessionPath(id), { signal }),
