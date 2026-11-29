@@ -1,27 +1,22 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { Turn } from "../lib/api";
 
-/** Roughly how fast the patient voice speaks, so typed text keeps pace with the audio. */
-const SPOKEN_CHARS_PER_SECOND = 15;
+export type VideoTextProgress = { turnId: string; fraction: number };
 
 export type PendingExchange = {
-  /** The student's words before the server saves them; null while a recording is processed. */
   studentText: string | null;
-  /** Live words while the student is still speaking. */
   interim?: boolean;
   thinking: boolean;
 };
 
-export type RevealState = { turnId: string; phase: "waiting" | "typing" };
-
 type TranscriptProps = {
   turns: Turn[];
-  onSpeakTurn?: (turn: Turn) => void;
-  speakingTurnId?: string | null;
+  onPlayTurn?: (turn: Turn) => void;
+  activeVideoTurnId?: string | null;
+  videoTextProgress?: VideoTextProgress | null;
   pending?: PendingExchange | null;
-  reveal?: RevealState | null;
 };
 
 function ThinkingDots({ label }: { label: string }) {
@@ -34,25 +29,13 @@ function ThinkingDots({ label }: { label: string }) {
   );
 }
 
-function TypedText({ text }: { text: string }) {
-  const [shown, setShown] = useState(0);
-  useEffect(() => {
-    const started = performance.now();
-    const timer = setInterval(() => {
-      const next = Math.ceil(((performance.now() - started) / 1000) * SPOKEN_CHARS_PER_SECOND);
-      setShown(Math.min(text.length, next));
-      if (next >= text.length) clearInterval(timer);
-    }, 40);
-    return () => clearInterval(timer);
-  }, [text]);
-  return (
-    <p aria-label={text}>
-      <span aria-hidden="true">{text.slice(0, shown)}</span>
-    </p>
-  );
+function revealedTextEnd(text: string, fraction: number): number {
+  const words = [...text.matchAll(/\S+\s*/gu)];
+  const lastWord = words[Math.ceil(fraction * words.length) - 1];
+  return lastWord ? lastWord.index + lastWord[0].length : 0;
 }
 
-export function Transcript({ turns, onSpeakTurn, speakingTurnId, pending, reveal }: TranscriptProps) {
+export function Transcript({ turns, onPlayTurn, activeVideoTurnId, videoTextProgress, pending }: TranscriptProps) {
   const listRef = useRef<HTMLOListElement | null>(null);
   const studentText = pending?.studentText ?? "";
 
@@ -61,7 +44,7 @@ export function Transcript({ turns, onSpeakTurn, speakingTurnId, pending, reveal
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [turns.length, pending?.thinking, studentText, reveal?.phase]);
+  }, [turns.length, pending?.thinking, studentText]);
 
   return (
     <ol className="transcript" ref={listRef} aria-label="Consultation transcript">
@@ -74,32 +57,33 @@ export function Transcript({ turns, onSpeakTurn, speakingTurnId, pending, reveal
         </li>
       )}
       {turns.map((turn) => {
-        const isSpeakingThis = speakingTurnId === turn.turn_id;
-        const revealing = reveal?.turnId === turn.turn_id ? reveal.phase : null;
+        const isVideoActive = activeVideoTurnId === turn.turn_id;
+        const textEnd = videoTextProgress?.turnId === turn.turn_id
+          ? revealedTextEnd(turn.text, videoTextProgress.fraction)
+          : turn.text.length;
         return (
           <li className={"turn " + turn.role} key={turn.turn_id} id={"turn-" + turn.turn_id}>
             <div className="turn-header">
               <span className="turn-label">
                 {turn.role === "student" ? "You (Student)" : "Virtual Patient"} · #{turn.seq}
               </span>
-              {turn.role === "patient" && onSpeakTurn && !revealing && (
+              {turn.role === "patient" && onPlayTurn && (
                 <button
                   type="button"
                   className="speak-replay-btn"
-                  onClick={() => onSpeakTurn(turn)}
-                  title={isSpeakingThis ? "Stop audio" : "Listen to patient response"}
+                  onClick={() => onPlayTurn(turn)}
+                  title={isVideoActive ? "Stop patient video" : "Play patient video"}
                 >
-                  {isSpeakingThis ? "⏹ Stop" : "🔊 Listen"}
+                  {isVideoActive ? "Stop" : "Play"}
                 </button>
               )}
             </div>
-            {revealing === "waiting" ? (
-              <p><ThinkingDots label="The patient is about to answer" /></p>
-            ) : revealing === "typing" ? (
-              <TypedText text={turn.text} />
-            ) : (
-              <p>{turn.text}</p>
-            )}
+            <p>
+              {turn.text.slice(0, textEnd)}
+              {textEnd < turn.text.length && (
+                <span className="unrevealed-turn-text" aria-hidden="true">{turn.text.slice(textEnd)}</span>
+              )}
+            </p>
           </li>
         );
       })}

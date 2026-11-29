@@ -24,6 +24,31 @@ npm run dev -- --hostname localhost
 
 The frontend proxies API requests to FastAPI on port 8000. Set `VIP_API_URL` in the frontend process if you run FastAPI on a different port. Set `VIP_DB_PATH` in the backend process if you want a separate session database. Both typed and spoken consultations require an OpenAI key. [VIP on localhost](http://localhost:3000) · [Voice setup](docs/voice.md)
 
+## Enable patient avatars
+
+Install the image dependencies in the existing backend virtual environment. From PowerShell at the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements-avatar.txt
+```
+
+Set `HF_TOKEN` in `.env` using a Hugging Face access token with Inference Providers permission. See `.env.example` for the model and provider settings. Load `.env` into the backend process as usual and restart the backend. The student patient cards request 512 × 512 portraits on first view and reuse the cached PNGs on subsequent visits. Cards show initials if an image is unavailable.
+
+## Enable talking patient video
+
+Install the avatar dependencies above and make sure `ffmpeg` is on the backend's PATH. Set
+`PRUNA_API_KEY` in the backend environment and restart it. The interview uses Pruna's
+`p-video-2-pro-avatar` at 480p for patient replies. It sends the generated patient portrait and
+saved reply text to Pruna, which supplies both the motion and the audio. The app caches each
+reply video and limits playback to 10 seconds. You can turn off automatic video playback
+using **Patient Video** in the interview. Pruna bills generation separately.
+
+A render starts after a new patient reply is saved, or when **Play** is selected for an
+uncached reply. The app keeps the previous video frame visible while the new clip renders.
+Each Pruna prediction attempt saves its visual and voice instructions under
+`backend/.data/patient-videos/prompts/` by default. Replaying a cached clip uses the existing
+video without starting a new prediction.
+
 ## Test the endpoints
 
 Use the fictional [JSON fixture](examples/endpoint-test-data.json) with the [curl examples](docs/endpoint-testing.md). With the patient model enabled, run the full exercise from the repository root. The automated backend tests exercise the same routes with simulated providers and require no key.

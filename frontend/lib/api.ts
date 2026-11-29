@@ -175,9 +175,19 @@ export const api = {
       headers: { "Content-Type": recording.type || "audio/webm" },
       body: recording,
     }),
-  speechUrl: (id: string, turnId: string) =>
-    "/api" + sessionPath(id) + "/turns/" + encodeURIComponent(turnId) + "/speech",
-  voiceStatus: (signal?: AbortSignal) => request<{ enabled: boolean }>("/voice/status", { signal }),
+  async patientVideo(id: string, turnId: string, signal: AbortSignal): Promise<Blob> {
+    const path = sessionPath(id) + "/turns/" + encodeURIComponent(turnId) + "/video";
+    await send(path, { method: "POST", signal });
+    const deadline = Date.now() + 300_000;
+    while (Date.now() < deadline) {
+      const response = await send(path, { signal });
+      if (response.status !== 202) return response.blob();
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+    throw new Error("Patient video is still rendering. Select Play to check again.");
+  },
+  voiceStatus: (signal?: AbortSignal) =>
+    request<{ enabled: boolean; video_avatar_enabled: boolean }>("/voice/status", { signal }),
   finish: (id: string, submission?: { diagnosis: string; student_name: string }) =>
     post<Session>(sessionPath(id) + "/finish", submission),
 };

@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { api, ApiError, readableError, type CaseGuide, type Session, type Turn } from "../lib/api";
 import { LiveConsultation, LiveTransportError, type ConsultationSubmission, type LiveStatus } from "../lib/live-consultation";
-import { createSpeechPlayer, prepareLiveAudio } from "../lib/live-speech";
-import { MAX_RECORDING_MS, playPatient, startRecording, stopPlayback, voiceInputSupported, type Recorder } from "../lib/voice";
+import { MAX_RECORDING_MS, startRecording, voiceInputSupported, type Recorder } from "../lib/voice";
 import { difficultyLabel } from "./difficulty";
-import { Transcript, type PendingExchange, type RevealState } from "./transcript";
+import { PatientAvatar } from "./patient-avatar";
+import { Transcript, type PendingExchange, type VideoTextProgress } from "./transcript";
 
 type TextSubmission = Extract<ConsultationSubmission, { kind: "text" }>;
 type RecordingSubmission = Extract<ConsultationSubmission, { kind: "audio" }>;
@@ -28,11 +28,14 @@ export function Consultation({ id }: { id: string }) {
   const [micEnabled, setMicEnabled] = useState(false);
   const [recording, setRecording] = useState<"opening" | "active" | null>(null);
   const [retryAudio, setRetryAudio] = useState<RecordingSubmission | null>(null);
-  const [voiceOutputEnabled, setVoiceOutputEnabled] = useState(true);
+  const [autoPlayVideo, setAutoPlayVideo] = useState(true);
+  const [videoEnabled, setVideoEnabled] = useState(false);
+  const [video, setVideo] = useState<{ url: string; turnId: string } | null>(null);
+  const [loadingVideoTurnId, setLoadingVideoTurnId] = useState<string | null>(null);
   const [speakingTurnId, setSpeakingTurnId] = useState<string | null>(null);
+  const [videoTextProgress, setVideoTextProgress] = useState<VideoTextProgress | null>(null);
   const [liveStatus, setLiveStatus] = useState<LiveStatus>("connecting");
   const [pending, setPending] = useState<PendingExchange | null>(null);
-  const [reveal, setReveal] = useState<RevealState | null>(null);
   const [handsFree, setHandsFree] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -41,14 +44,21 @@ export function Consultation({ id }: { id: string }) {
   const recorder = useRef<Recorder | null>(null);
   const recorderAttempt = useRef<string | null>(null);
   const recordingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const activePlayback = useRef<{ turnId: string; stop?: () => void } | null>(null);
+  const videoRequest = useRef<AbortController | null>(null);
+  const videoElement = useRef<HTMLVideoElement>(null);
   const live = useRef<LiveConsultation | null>(null);
-  const revealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resumeAfterVideo = useRef(false);
   const handsFreeOn = useRef(false);
   const partialText = useRef("");
   const toggleRecordingRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
+    if (video) return () => URL.revokeObjectURL(video.url);
+  }, [video]);
+
+  useEffect(() => {
+    setVideo(null);
+    setVideoTextProgress(null);
     const controller = new AbortController();
     const { signal } = controller;
     api.session(id, signal).then(async (saved) => {
@@ -72,13 +82,12 @@ export function Consultation({ id }: { id: string }) {
     }).catch((cause) => {
       if (!signal.aborted) setError(readableError(cause));
     });
-    if (voiceInputSupported()) {
-      api.voiceStatus(signal).then(({ enabled }) => {
-        if (!signal.aborted) setMicEnabled(enabled);
-      }).catch(() => {
-        if (!signal.aborted) setMicEnabled(false);
-      });
-    }
+    api.voiceStatus(signal).then(({ enabled, video_avatar_enabled }) => {
+      if (!signal.aborted) {
+        setMicEnabled(enabled && voiceInputSupported());
+        setVideoEnabled(video_avatar_enabled);
+      }
+    }).catch(() => {});
     return () => {
       controller.abort();
       inFlight.current = false;
@@ -88,58 +97,22 @@ export function Consultation({ id }: { id: string }) {
       recorder.current = null;
       live.current?.close();
       live.current = null;
-      activePlayback.current?.stop?.();
-      activePlayback.current = null;
-      stopPlayback();
-      if (revealTimer.current) clearTimeout(revealTimer.current);
+      videoRequest.current?.abort();
+      videoRequest.current = null;
+      handsFreeOn.current = false;
     };
   }, [id]);
 
-  /** Hold a new patient line back until its voice starts, so text and audio arrive together. */
-  function holdText(turnId: string) {
-    if (revealTimer.current) clearTimeout(revealTimer.current);
-    setReveal({ turnId, phase: "waiting" });
-    // Never keep the words hidden for long if the audio is slow or silent.
-    revealTimer.current = setTimeout(() => releaseText(turnId), 4000);
-  }
-
-  function typeText(turnId: string) {
-    if (revealTimer.current) clearTimeout(revealTimer.current);
-    revealTimer.current = null;
-    setReveal((current) => current?.turnId === turnId ? { turnId, phase: "typing" } : current);
-  }
-
-  function releaseText(turnId?: string) {
-    if (revealTimer.current) clearTimeout(revealTimer.current);
-    revealTimer.current = null;
-    setReveal((current) => !turnId || current?.turnId === turnId ? null : current);
-  }
-
-  function stopAudio() {
-    activePlayback.current?.stop?.();
-    activePlayback.current = null;
-    stopPlayback();
+  function stopVideo() {
+    videoRequest.current?.abort();
+    videoRequest.current = null;
+    resumeAfterVideo.current = false;
+    videoElement.current?.pause();
     setSpeakingTurnId(null);
-    releaseText();
+    setLoadingVideoTurnId(null);
+    setVideoTextProgress(null);
   }
 
-  function playbackForTurn(turn: Turn) {
-    stopAudio();
-    const playback: { turnId: string; stop?: () => void } = { turnId: turn.turn_id };
-    activePlayback.current = playback;
-    setSpeakingTurnId(turn.turn_id);
-    const complete = () => {
-      if (activePlayback.current === playback) {
-        activePlayback.current = null;
-        setSpeakingTurnId(null);
-      }
-    };
-    const play = (url = api.speechUrl(id, turn.turn_id)) =>
-      activePlayback.current === playback ? playPatient(url, turn.text, session?.language) : Promise.resolve();
-    return { playback, play, complete };
-  }
-
-  /** In hands-free mode, open the microphone again once the patient has finished. */
   function listenAgain() {
     if (!handsFreeOn.current || recorder.current || recorderAttempt.current || inFlight.current) return;
     void toggleRecordingRef.current();
@@ -151,37 +124,57 @@ export function Consultation({ id }: { id: string }) {
     setNotice(message);
   }
 
-  function liveSpeech(turn: Turn, isNewReply = false) {
-    const { playback, play, complete } = playbackForTurn(turn);
-    if (isNewReply) holdText(turn.turn_id);
-    const player = createSpeechPlayer({
-      play,
-      complete: () => {
-        complete();
-        releaseText(turn.turn_id);
-        if (isNewReply) setTimeout(listenAgain, 250);
-      },
-      interrupted: () => setError("Audio was interrupted. Select Listen to replay the saved reply."),
-      audible: () => typeText(turn.turn_id),
-    });
-    playback.stop = player.stop;
-    return player;
+  function finishVideo() {
+    const shouldResume = resumeAfterVideo.current;
+    stopVideo();
+    if (shouldResume) listenAgain();
   }
 
-  function speakTurn(turn: Turn) {
-    if (activePlayback.current?.turnId === turn.turn_id) {
-      stopAudio();
+  function playVideo(turn: Turn, resumeListening = false) {
+    stopVideo();
+    resumeAfterVideo.current = resumeListening;
+    setError("");
+    setLoadingVideoTurnId(turn.turn_id);
+    setVideoTextProgress({ turnId: turn.turn_id, fraction: 0 });
+    const controller = new AbortController();
+    videoRequest.current = controller;
+    void api.patientVideo(id, turn.turn_id, controller.signal).then((blob) => {
+      if (videoRequest.current !== controller) return;
+      setVideo({ url: URL.createObjectURL(blob), turnId: turn.turn_id });
+    }).catch((cause) => {
+      if (videoRequest.current === controller) {
+        setVideoTextProgress(null);
+        setError(readableError(cause));
+        if (resumeAfterVideo.current && handsFreeOn.current) {
+          setHandsFreeMode(false, "Hands-free paused after a video error. Select it again to continue.");
+        }
+        resumeAfterVideo.current = false;
+      }
+    }).finally(() => {
+      if (videoRequest.current !== controller) return;
+      videoRequest.current = null;
+      setLoadingVideoTurnId(null);
+    });
+  }
+
+  function toggleTurnVideo(turn: Turn) {
+    if ((loadingVideoTurnId ?? speakingTurnId) === turn.turn_id) {
+      stopVideo();
       return;
     }
-    prepareLiveAudio();
-    const client = live.current;
-    if (client && session?.status === "active") {
-      const player = liveSpeech(turn);
-      void client.requestSpeech(turn.turn_id, player).catch(player.fail);
+    const player = videoElement.current;
+    if (player && video?.turnId === turn.turn_id && player.readyState > 0) {
+      const shouldResume = resumeAfterVideo.current;
+      stopVideo();
+      resumeAfterVideo.current = shouldResume;
+      setError("");
+      player.currentTime = 0;
+      void player.play().catch(() => {
+        setError("The patient video could not be played. Select Play to try again.");
+      });
       return;
     }
-    const { play, complete } = playbackForTurn(turn);
-    void play().finally(complete);
+    playVideo(turn);
   }
 
   function begin(action: "send" | "finish" | "refresh") {
@@ -189,7 +182,7 @@ export function Consultation({ id }: { id: string }) {
     inFlight.current = true;
     setBusy(action);
     setError("");
-    stopAudio();
+    stopVideo();
     return true;
   }
 
@@ -207,12 +200,8 @@ export function Consultation({ id }: { id: string }) {
       const overHttp = () => submission.kind === "text"
         ? api.exchange(id, submission.id, submission.text)
         : api.audioExchange(id, submission.id, submission.blob);
-      let streamed = false;
       const pair = client
-        ? await client.sendTurn(submission, voiceOutputEnabled ? (turn) => liveSpeech(turn, true) : undefined).then((saved) => {
-          streamed = true;
-          return saved;
-        }).catch((cause) => {
+        ? await client.sendTurn(submission).catch((cause) => {
           if (!(cause instanceof LiveTransportError) || live.current !== client) throw cause;
           return overHttp();
         })
@@ -231,15 +220,8 @@ export function Consultation({ id }: { id: string }) {
       } else {
         setRetryAudio(null);
       }
-      if (voiceOutputEnabled && !streamed) {
-        const { play, complete } = playbackForTurn(pair.patient_turn);
-        void play().finally(() => {
-          complete();
-          setTimeout(listenAgain, 250);
-        });
-      } else if (!voiceOutputEnabled) {
-        setTimeout(listenAgain, 0);
-      }
+      if (autoPlayVideo && videoEnabled) playVideo(pair.patient_turn, true);
+      else setTimeout(listenAgain, 0);
     } catch (cause) {
       if (live.current !== client) return;
       setError(readableError(cause));
@@ -262,7 +244,6 @@ export function Consultation({ id }: { id: string }) {
   function sendMessage() {
     const question = text.trim();
     if (!question || recording || retryAudio || inFlight.current) return;
-    if (voiceOutputEnabled) prepareLiveAudio();
     const previous = lastText.current;
     const submission: TextSubmission = previous?.text === question
       ? previous
@@ -309,18 +290,17 @@ export function Consultation({ id }: { id: string }) {
       return;
     }
     if (!micEnabled || inFlight.current || recorderAttempt.current || retryAudio) return;
-    prepareLiveAudio();
     const attempt = crypto.randomUUID();
     recorderAttempt.current = attempt;
     partialText.current = "";
     setRecording("opening");
     setError("");
-    stopAudio();
+    stopVideo();
     try {
       const client = live.current;
       const active = await startRecording(client?.maxPcmBytes ? {
         maxBytes: client.maxPcmBytes,
-        open: () => client.startRecording(attempt, voiceOutputEnabled, (words) => {
+        open: () => client.startRecording(attempt, false, (words) => {
           if (recorderAttempt.current !== attempt) return;
           // Show the student's words as they speak.
           partialText.current = words;
@@ -397,8 +377,61 @@ export function Consultation({ id }: { id: string }) {
         <Link className="back-link" href={isDoctor ? "/doctor" : "/student"}>
           {isDoctor ? "← Back to Doctor Dashboard" : "← Back to Patient List"}
         </Link>
-        <h1>{session?.patient_name ? `Interview: ${session.patient_name}` : "Patient Consultation"}</h1>
-        <p>Speak or type questions to the simulated patient. Both are saved in your transcript. The patient voice is AI-generated.</p>
+        <div className="interview-heading">
+          {session && (
+            <div className="interview-avatar">
+              {video ? (
+                <video
+                  ref={videoElement}
+                  className="interview-avatar-video"
+                  src={video.url}
+                  aria-label={`Video reply from ${session.patient_name ?? "the patient"}`}
+                  autoPlay
+                  playsInline
+                  onPlay={() => {
+                    setSpeakingTurnId(video.turnId);
+                    setVideoTextProgress((current) => current?.turnId === video.turnId
+                      ? current
+                      : { turnId: video.turnId, fraction: 0 });
+                  }}
+                  onPause={() => setSpeakingTurnId(null)}
+                  onEnded={finishVideo}
+                  onTimeUpdate={(event) => {
+                    const { currentTime, duration } = event.currentTarget;
+                    if (currentTime >= 10) {
+                      finishVideo();
+                    } else if (Number.isFinite(duration) && duration > 0) {
+                      const fraction = Math.min(1, currentTime / duration);
+                      setVideoTextProgress((current) => current?.turnId === video.turnId
+                        ? { turnId: video.turnId, fraction }
+                        : current);
+                    }
+                  }}
+                  onError={() => {
+                    if (resumeAfterVideo.current && handsFreeOn.current) {
+                      setHandsFreeMode(false, "Hands-free paused after a video error. Select it again to continue.");
+                    }
+                    stopVideo();
+                    setVideo(null);
+                    setError("The patient video could not be played. Select Play to try again.");
+                  }}
+                />
+              ) : <PatientAvatar key={session.case_id} caseId={session.case_id} name={session.patient_name ?? ""} />}
+              <div className="interview-video-status" role="status">
+                {loadingVideoTurnId && (
+                  <>
+                    <span className="interview-video-spinner" aria-hidden="true" />
+                    <span className="interview-video-status-text">Generating patient video</span>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+          <div>
+            <h1>{session?.patient_name ? `Interview: ${session.patient_name}` : "Patient Consultation"}</h1>
+            <p>Speak or type questions to the simulated patient. Both are saved in your transcript.</p>
+          </div>
+        </div>
       </section>
 
       {isDoctor && (
@@ -430,23 +463,29 @@ export function Consultation({ id }: { id: string }) {
               {speakingTurnId && <span className="badge primary">Patient speaking…</span>}
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-              <button
+              {videoEnabled && <button
                 type="button"
-                className={`voice-toggle ${voiceOutputEnabled ? "active" : ""}`}
+                className={`voice-toggle ${autoPlayVideo ? "active" : ""}`}
+                aria-pressed={autoPlayVideo}
                 disabled={recording !== null || busy !== null}
                 onClick={() => {
-                  if (voiceOutputEnabled) stopAudio();
-                  setVoiceOutputEnabled((previous) => !previous);
+                  if (autoPlayVideo) stopVideo();
+                  setAutoPlayVideo((previous) => !previous);
                 }}
               >
-                {voiceOutputEnabled ? "🔊 Patient Voice: ON" : "🔇 Patient Voice: OFF"}
-              </button>
+                {`Patient Video: ${autoPlayVideo ? "ON" : "OFF"}`}
+              </button>}
               <span className="badge">{session.turns.length} messages</span>
             </div>
           </div>
 
-          <Transcript turns={session.turns} onSpeakTurn={recording || busy ? undefined : speakTurn}
-            speakingTurnId={speakingTurnId} pending={pending} reveal={reveal} />
+          <Transcript
+            turns={session.turns}
+            onPlayTurn={videoEnabled && !recording && !busy ? toggleTurnVideo : undefined}
+            activeVideoTurnId={loadingVideoTurnId ?? speakingTurnId}
+            videoTextProgress={videoTextProgress}
+            pending={pending}
+          />
 
           {session.status === "finished" ? (
             <div className="composer"><Link className="button" href={"/debrief/" + id}>View Assessment →</Link></div>
@@ -514,7 +553,7 @@ export function Consultation({ id }: { id: string }) {
                   onClick={() => {
                     const enabled = !handsFree;
                     setHandsFreeMode(enabled);
-                    if (enabled && !speakingTurnId) listenAgain();
+                    if (enabled && !speakingTurnId && !loadingVideoTurnId && !videoTextProgress) listenAgain();
                   }}>
                   {handsFree ? "🎧 Hands-free: ON" : "🎧 Hands-free: OFF"}
                 </button>
@@ -523,7 +562,7 @@ export function Consultation({ id }: { id: string }) {
                   <button className="secondary" type="button" disabled={composerLocked || !hasAskedQuestion}
                     onClick={() => {
                       if (isDoctor || session.can_score_diagnosis === false) void finishConsultation();
-                      else { stopAudio(); setError(""); setShowDiagnosisBox(true); }
+                      else { stopVideo(); setError(""); setShowDiagnosisBox(true); }
                     }}>
                     {isDoctor ? "Finish Preview" : session.can_score_diagnosis === false ? "Finish & Review" : "End Conversation"}
                   </button>

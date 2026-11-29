@@ -4,16 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { DifficultyPicker } from "../../components/difficulty";
+import { PatientAvatar } from "../../components/patient-avatar";
 import { api, readableError, type ClinicalCase, type Difficulty } from "../../lib/api";
-
-function initials(name: string): string {
-  return name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
-}
 
 export default function StudentPatientListPage() {
   const router = useRouter();
@@ -91,9 +83,7 @@ export default function StudentPatientListPage() {
               <article className="patient-card" key={item.case_id}>
                 <div>
                   <div className="patient-top">
-                    <div className="avatar" aria-hidden="true">
-                      {initials(displayName) || "VP"}
-                    </div>
+                    <PatientAvatar caseId={item.case_id} name={displayName} />
                     <div>
                       <h2 style={{ marginBottom: "0.15rem", fontSize: "1.1rem" }}>{displayName}</h2>
                       <div className="meta-row">
