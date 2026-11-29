@@ -5,6 +5,7 @@ from collections.abc import Callable
 from contextlib import asynccontextmanager
 from hashlib import sha256
 from pathlib import Path
+import threading
 from threading import Lock
 from time import perf_counter
 from typing import Literal
@@ -18,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from .cases import ScenarioUnavailable, build_patient_case, build_published_case, diagnosis_key
 from .debrief import coach_communication
 from .live import (
-    MAX_SPEECH_BYTES, LiveTranscriptionUnavailable, Speech, pcm_wave, recording_limit,
+    MAX_SPEECH_BYTES, LiveTranscriptionUnavailable, ReusableSpeech, Speech, pcm_wave, recording_limit,
     recording_media_type, run_consultation, validate_recording,
 )
 from .llm import (
@@ -54,7 +55,8 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 FIXTURES_DIR = BACKEND_DIR / "fixtures"
 WORKSPACE_COOKIE = "vip_doctor_workspace"
 STARTER_CASE_ID = "spring-sneezing-v1"
-logger = logging.getLogger(__name__)
+# Under uvicorn.error so timing lines appear in the server log without extra logging setup.
+logger = logging.getLogger("uvicorn.error.vip.api")
 
 
 def create_app(
@@ -352,19 +354,22 @@ def create_app(
         validate_recording(audio, limit)
         return await run_in_threadpool(transcribe_turn, session_id, str(client_turn_id), bytes(audio), media_type, response)
 
-    def open_patient_speech(session_id: str, turn_id: str) -> Speech:
+    def patient_line(session_id: str, turn_id: str) -> tuple[str, CaseFile]:
         session = store.get(session_id)
         turn = next((turn for turn in session.turns if turn.turn_id == turn_id and turn.role == "patient"), None)
         if turn is None:
             raise HTTPException(status_code=404, detail="Patient turn not found.")
         if not voice.enabled:
             raise HTTPException(status_code=503, detail="Spoken replies are not configured.")
-        case = get_case(session.case_id)
+        return turn.text, get_case(session.case_id)
+
+    def open_patient_speech(session_id: str, turn_id: str) -> Speech:
+        text, case = patient_line(session_id, turn_id)
         instructions = build_voice_instructions(case)
         preset = pick_voice(case.profile)
         if consultation_speech := getattr(voice, "consultation_speech", None):
-            return consultation_speech(turn.text, instructions, preset)
-        return "mp3", voice.stream_speech(turn.text, instructions, preset)
+            return consultation_speech(text, instructions, preset)
+        return "mp3", voice.stream_speech(text, instructions, preset)
 
     @api.get("/sessions/{session_id}/turns/{turn_id}/speech", response_class=StreamingResponse)
     def patient_speech(session_id: str, turn_id: str) -> Response:
@@ -419,19 +424,41 @@ def create_app(
             case = get_case(store.get(session_id).case_id)
             return start_live(case.profile.language)
 
-        await run_consultation(
-            socket,
-            session_id,
-            read_session=lambda: store.get(session_id),
-            submit_text=lambda body: add_turn(session_id, body),
-            submit_audio=lambda turn_id, audio, media_type, transcribe: transcribe_turn(
-                session_id, turn_id, audio, media_type, transcribe=transcribe,
-            ),
-            load_speech=lambda turn_id: open_patient_speech(session_id, turn_id),
-            start_transcription=start_transcription if start_live else None,
-            allowed_origins=websocket_origins,
-            max_audio_bytes=max_audio_bytes,
-        )
+        open_channel = getattr(voice, "open_speech_channel", None) if voice.enabled else None
+
+        def open_case_channel():
+            assert open_channel is not None
+            case = get_case(store.get(session_id).case_id)
+            return open_channel(build_voice_instructions(case), pick_voice(case.profile))
+
+        speech = ReusableSpeech(open_case_channel) if open_channel else None
+
+        def load_live_speech(turn_id: str) -> Speech:
+            text, _case = patient_line(session_id, turn_id)
+            if speech is not None and (stream := speech.stream(text)) is not None:
+                return "pcm16", stream
+            return open_patient_speech(session_id, turn_id)
+
+        try:
+            await run_consultation(
+                socket,
+                session_id,
+                read_session=lambda: store.get(session_id),
+                submit_text=lambda body: add_turn(session_id, body),
+                submit_audio=lambda turn_id, audio, media_type, transcribe: transcribe_turn(
+                    session_id, turn_id, audio, media_type, transcribe=transcribe,
+                ),
+                load_speech=load_live_speech,
+                start_transcription=start_transcription if start_live else None,
+                allowed_origins=websocket_origins,
+                max_audio_bytes=max_audio_bytes,
+                warm_speech=speech.warm if speech else None,
+            )
+        finally:
+            if speech is not None:
+                # A plain thread starts even if this handler is being cancelled, so the
+                # provider connection is never leaked; close() may wait for a warm-up.
+                threading.Thread(target=speech.close, daemon=True).start()
 
     @api.get("/voice/models")
     def voice_models() -> dict:

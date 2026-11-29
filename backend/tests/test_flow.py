@@ -1,6 +1,7 @@
 import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from threading import Event
 
 import pytest
@@ -9,7 +10,8 @@ from fastapi.testclient import TestClient
 from backend.app.llm import PatientDraft, PatientGrounding, grounded_patient_model
 from backend.tests.support import create_test_app as create_app
 from backend.tests.support import test_patient_reply as fake_patient_reply
-from backend.app.models import Communication, Observation
+from backend.app.models import CaseFile, Communication, Observation
+from backend.app.patient import match_facts
 
 CASE_ID = "spring-sneezing-v1"
 
@@ -341,3 +343,18 @@ def ask(client: TestClient, path: str, request_id: str, text: str) -> dict:
     response = client.post(f"{path}/turns/text", json={"client_turn_id": request_id, "text": text})
     assert response.status_code == 200, response.text
     return response.json()
+
+
+@pytest.mark.parametrize(("case_id", "question", "expected"), [
+    ("spring-sneezing-v1", "How are you?", ["nasal"]),
+    ("spring-sneezing-v1", "Hello, how are you doing today?", ["nasal"]),
+    ("walter-swollen-ankles-v1", "Good morning doctor how are you feeling?", ["complaint"]),
+    ("lena-bauchschmerzen-de-v1", "Guten Tag, wie geht es Ihnen heute?", ["complaint"]),
+    ("spring-sneezing-v1", "Hello there.", []),
+    ("spring-sneezing-v1", "How are your eyes?", []),
+])
+def test_asking_how_the_patient_is_opens_with_the_presenting_complaint(case_id, question, expected):
+    case = CaseFile.model_validate_json(
+        (Path(__file__).resolve().parents[1] / "fixtures" / "cases" / f"{case_id}.json").read_text()
+    )
+    assert match_facts(case, question) == expected

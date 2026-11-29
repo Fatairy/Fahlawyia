@@ -8,7 +8,7 @@ const SPEECH_TIMEOUT_MS = 30_000;
 export type LiveStatus = "connecting" | "ready" | "fallback";
 export type ConsultationSubmission =
   | { kind: "text"; id: string; text: string }
-  | { kind: "audio"; id: string; blob: Blob; streamed?: boolean };
+  | { kind: "audio"; id: string; blob: Blob; streamed?: boolean; transcript?: string };
 
 export class LiveTransportError extends Error {}
 
@@ -18,6 +18,7 @@ type SpeechEvent = { turn_id: string } & (
   | { type: "speech.end" }
 );
 type LiveEvent = SavedEvent | SpeechEvent
+  | { type: "transcript.delta"; client_turn_id: string; text: string }
   | { type: "ready"; session_id: string; live_transcription?: boolean; max_pcm_bytes?: number }
   | { type: "error"; code: number; detail: string; client_turn_id?: string; turn_id?: string; retry_http?: boolean };
 
@@ -43,6 +44,7 @@ export class LiveConsultation {
   private timeout?: ReturnType<typeof setTimeout>;
   private pcmLimit = 0;
   private recordingId?: string;
+  private onPartial?: (text: string) => void;
   private disposed = false;
 
   constructor(private readonly sessionId: string, private readonly setStatus: (status: LiveStatus) => void) {}
@@ -114,10 +116,11 @@ export class LiveConsultation {
     return this.pcmLimit;
   }
 
-  startRecording(clientTurnId: string, speech: boolean) {
+  startRecording(clientTurnId: string, speech: boolean, onPartial?: (text: string) => void) {
     if (!this.pcmLimit || this.command || this.recordingId) return false;
     if (!this.send({ type: "turn.audio.start", client_turn_id: clientTurnId, speech })) return false;
     this.recordingId = clientTurnId;
+    this.onPartial = onPartial;
     return true;
   }
 
@@ -191,11 +194,15 @@ export class LiveConsultation {
     if (!this.command?.player) return;
     this.command.player.stop();
     this.clearCommand();
-    // The server serializes speech frames. Reconnect so a new request can start immediately.
-    const socket = this.socket;
-    this.socket = undefined;
-    this.connection = undefined;
-    socket?.close();
+    // The server stops streaming but keeps the connection. Audio frames already in flight are
+    // ignored, because a new reply's player only accepts audio after its own speech.start.
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      try {
+        this.socket.send(JSON.stringify({ type: "speech.cancel" }));
+      } catch {
+        this.socket.close();
+      }
+    }
   }
 
   private send(event: object, recording?: Blob) {
@@ -234,6 +241,10 @@ export class LiveConsultation {
   }
 
   private receive(event: LiveEvent) {
+    if (event.type === "transcript.delta") {
+      if (event.client_turn_id === this.recordingId) this.onPartial?.(event.text);
+      return;
+    }
     if (event.type === "error" && this.recordingId && event.client_turn_id === this.recordingId) {
       this.recordingId = undefined;
     }

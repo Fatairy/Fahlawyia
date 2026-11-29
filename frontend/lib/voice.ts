@@ -17,7 +17,80 @@ export type LiveRecordingOptions = {
   cancel: () => void;
 };
 
+export type SilenceHandlers = {
+  /** The student spoke and then went quiet: send the turn. */
+  onSilence: () => void;
+  /** Nobody spoke at all: throw the recording away. */
+  onNoSpeech: () => void;
+};
+
 const MIN_RECORDING_MS = 500;
+const SILENCE_AFTER_SPEECH_MS = 900;
+const SPEECH_CONFIRM_MS = 150;
+const NO_SPEECH_TIMEOUT_MS = 8_000;
+const VAD_INTERVAL_MS = 50;
+
+/**
+ * Watch microphone loudness and call back when the student finishes speaking.
+ * Thresholds follow the room's background level, so a quiet room and a noisy one both work.
+ */
+function watchSilence(stream: MediaStream, handlers: SilenceHandlers): () => void {
+  const context = prepareLiveAudio();
+  if (!context) return () => {};
+  let source: MediaStreamAudioSourceNode;
+  const analyser = context.createAnalyser();
+  const muted = context.createGain();
+  analyser.fftSize = 1024;
+  muted.gain.value = 0;
+  try {
+    source = context.createMediaStreamSource(stream);
+    source.connect(analyser).connect(muted).connect(context.destination);
+  } catch {
+    return () => {};
+  }
+  const samples = new Float32Array(analyser.fftSize);
+  const startedAt = performance.now();
+  let floor: number | undefined;
+  let loudMs = 0;
+  let quietMs = 0;
+  let heardSpeech = false;
+  let done = false;
+
+  const timer = setInterval(() => {
+    if (done) return;
+    analyser.getFloatTimeDomainData(samples);
+    let sum = 0;
+    for (const value of samples) sum += value * value;
+    const level = Math.sqrt(sum / samples.length);
+    floor = floor === undefined ? level : level < floor * 2 ? floor * 0.95 + level * 0.05 : floor;
+    const speaking = level > Math.max(0.015, floor * 3);
+    const quiet = level < Math.max(0.01, floor * 2);
+    if (!heardSpeech) {
+      loudMs = speaking ? loudMs + VAD_INTERVAL_MS : 0;
+      if (loudMs >= SPEECH_CONFIRM_MS) heardSpeech = true;
+      else if (performance.now() - startedAt > NO_SPEECH_TIMEOUT_MS) finish(handlers.onNoSpeech);
+      return;
+    }
+    quietMs = quiet ? quietMs + VAD_INTERVAL_MS : 0;
+    if (quietMs >= SILENCE_AFTER_SPEECH_MS) finish(handlers.onSilence);
+  }, VAD_INTERVAL_MS);
+
+  function stop() {
+    if (done) return;
+    done = true;
+    clearInterval(timer);
+    source.disconnect();
+    analyser.disconnect();
+    muted.disconnect();
+  }
+
+  function finish(callback: () => void) {
+    stop();
+    callback();
+  }
+
+  return stop;
+}
 export const MAX_RECORDING_MS = 15_000;
 const workletModules = new WeakMap<AudioContext, Promise<void>>();
 
@@ -115,11 +188,16 @@ async function streamRecording(stream: MediaStream, release: () => void, live: L
   };
 }
 
-export async function startRecording(live?: LiveRecordingOptions): Promise<Recorder> {
+export async function startRecording(live?: LiveRecordingOptions, silence?: SilenceHandlers): Promise<Recorder> {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
   });
-  const release = () => stream.getTracks().forEach((track) => track.stop());
+  let stopWatching = () => {};
+  const release = () => {
+    stopWatching();
+    stream.getTracks().forEach((track) => track.stop());
+  };
+  if (silence) stopWatching = watchSilence(stream, silence);
   if (live) {
     const recording = await streamRecording(stream, release, live);
     if (recording) return recording;

@@ -8,7 +8,7 @@ import { LiveConsultation, LiveTransportError, type ConsultationSubmission, type
 import { createSpeechPlayer, prepareLiveAudio } from "../lib/live-speech";
 import { MAX_RECORDING_MS, playPatient, startRecording, stopPlayback, voiceInputSupported, type Recorder } from "../lib/voice";
 import { difficultyLabel } from "./difficulty";
-import { Transcript } from "./transcript";
+import { Transcript, type PendingExchange, type RevealState } from "./transcript";
 
 type TextSubmission = Extract<ConsultationSubmission, { kind: "text" }>;
 type RecordingSubmission = Extract<ConsultationSubmission, { kind: "audio" }>;
@@ -31,6 +31,10 @@ export function Consultation({ id }: { id: string }) {
   const [voiceOutputEnabled, setVoiceOutputEnabled] = useState(true);
   const [speakingTurnId, setSpeakingTurnId] = useState<string | null>(null);
   const [liveStatus, setLiveStatus] = useState<LiveStatus>("connecting");
+  const [pending, setPending] = useState<PendingExchange | null>(null);
+  const [reveal, setReveal] = useState<RevealState | null>(null);
+  const [handsFree, setHandsFree] = useState(false);
+  const [notice, setNotice] = useState("");
 
   const inFlight = useRef(false);
   const lastText = useRef<TextSubmission | null>(null);
@@ -39,6 +43,10 @@ export function Consultation({ id }: { id: string }) {
   const recordingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activePlayback = useRef<{ turnId: string; stop?: () => void } | null>(null);
   const live = useRef<LiveConsultation | null>(null);
+  const revealTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handsFreeOn = useRef(false);
+  const partialText = useRef("");
+  const toggleRecordingRef = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
     const controller = new AbortController();
@@ -83,14 +91,36 @@ export function Consultation({ id }: { id: string }) {
       activePlayback.current?.stop?.();
       activePlayback.current = null;
       stopPlayback();
+      if (revealTimer.current) clearTimeout(revealTimer.current);
     };
   }, [id]);
+
+  /** Hold a new patient line back until its voice starts, so text and audio arrive together. */
+  function holdText(turnId: string) {
+    if (revealTimer.current) clearTimeout(revealTimer.current);
+    setReveal({ turnId, phase: "waiting" });
+    // Never keep the words hidden for long if the audio is slow or silent.
+    revealTimer.current = setTimeout(() => releaseText(turnId), 4000);
+  }
+
+  function typeText(turnId: string) {
+    if (revealTimer.current) clearTimeout(revealTimer.current);
+    revealTimer.current = null;
+    setReveal((current) => current?.turnId === turnId ? { turnId, phase: "typing" } : current);
+  }
+
+  function releaseText(turnId?: string) {
+    if (revealTimer.current) clearTimeout(revealTimer.current);
+    revealTimer.current = null;
+    setReveal((current) => !turnId || current?.turnId === turnId ? null : current);
+  }
 
   function stopAudio() {
     activePlayback.current?.stop?.();
     activePlayback.current = null;
     stopPlayback();
     setSpeakingTurnId(null);
+    releaseText();
   }
 
   function playbackForTurn(turn: Turn) {
@@ -109,12 +139,30 @@ export function Consultation({ id }: { id: string }) {
     return { playback, play, complete };
   }
 
-  function liveSpeech(turn: Turn) {
+  /** In hands-free mode, open the microphone again once the patient has finished. */
+  function listenAgain() {
+    if (!handsFreeOn.current || recorder.current || recorderAttempt.current || inFlight.current) return;
+    void toggleRecordingRef.current();
+  }
+
+  function setHandsFreeMode(enabled: boolean, message = "") {
+    handsFreeOn.current = enabled;
+    setHandsFree(enabled);
+    setNotice(message);
+  }
+
+  function liveSpeech(turn: Turn, isNewReply = false) {
     const { playback, play, complete } = playbackForTurn(turn);
+    if (isNewReply) holdText(turn.turn_id);
     const player = createSpeechPlayer({
       play,
-      complete,
+      complete: () => {
+        complete();
+        releaseText(turn.turn_id);
+        if (isNewReply) setTimeout(listenAgain, 250);
+      },
       interrupted: () => setError("Audio was interrupted. Select Listen to replay the saved reply."),
+      audible: () => typeText(turn.turn_id),
     });
     playback.stop = player.stop;
     return player;
@@ -153,13 +201,15 @@ export function Consultation({ id }: { id: string }) {
   async function sendTurn(submission: ConsultationSubmission) {
     if (!begin("send")) return;
     const client = live.current;
+    setPending({ studentText: submission.kind === "text" ? submission.text : submission.transcript ?? null, thinking: true });
+    if (submission.kind === "text") setText("");
     try {
       const overHttp = () => submission.kind === "text"
         ? api.exchange(id, submission.id, submission.text)
         : api.audioExchange(id, submission.id, submission.blob);
       let streamed = false;
       const pair = client
-        ? await client.sendTurn(submission, voiceOutputEnabled ? liveSpeech : undefined).then((saved) => {
+        ? await client.sendTurn(submission, voiceOutputEnabled ? (turn) => liveSpeech(turn, true) : undefined).then((saved) => {
           streamed = true;
           return saved;
         }).catch((cause) => {
@@ -183,17 +233,29 @@ export function Consultation({ id }: { id: string }) {
       }
       if (voiceOutputEnabled && !streamed) {
         const { play, complete } = playbackForTurn(pair.patient_turn);
-        void play().finally(complete);
+        void play().finally(() => {
+          complete();
+          setTimeout(listenAgain, 250);
+        });
+      } else if (!voiceOutputEnabled) {
+        setTimeout(listenAgain, 0);
       }
     } catch (cause) {
       if (live.current !== client) return;
       setError(readableError(cause));
+      // Do not keep reopening the microphone after a failed turn.
+      if (handsFreeOn.current) setHandsFreeMode(false, "Hands-free paused after an error. Select it again to continue.");
+      // Put an unsent question back so the student can retry it with the same request ID.
+      if (submission.kind === "text") setText((current) => current || submission.text);
       if (submission.kind === "audio") {
         const rejected = cause instanceof ApiError && (cause.status < 500 || cause.status === 503);
         setRetryAudio(rejected ? null : submission);
       }
     } finally {
-      if (live.current === client) complete();
+      if (live.current === client) {
+        setPending(null);
+        complete();
+      }
     }
   }
 
@@ -219,11 +281,26 @@ export function Consultation({ id }: { id: string }) {
     if (!attempt || recorderAttempt.current !== attempt) return;
     recorderAttempt.current = null;
     setRecording(null);
+    const transcript = partialText.current.trim() || undefined;
+    partialText.current = "";
     if (!blob) {
+      setPending(null);
       setError("The recording was too short. Try again or type your question.");
+      if (handsFreeOn.current) setHandsFreeMode(false);
       return;
     }
-    await sendTurn({ kind: "audio", id: attempt, blob, streamed: active.streamed });
+    await sendTurn({ kind: "audio", id: attempt, blob, streamed: active.streamed, transcript });
+  }
+
+  function abandonRecording(attempt: string) {
+    if (recorderAttempt.current !== attempt) return;
+    if (recordingTimer.current) clearTimeout(recordingTimer.current);
+    recorder.current?.cancel();
+    recorder.current = null;
+    recorderAttempt.current = null;
+    partialText.current = "";
+    setPending(null);
+    setRecording(null);
   }
 
   async function toggleRecording() {
@@ -235,6 +312,7 @@ export function Consultation({ id }: { id: string }) {
     prepareLiveAudio();
     const attempt = crypto.randomUUID();
     recorderAttempt.current = attempt;
+    partialText.current = "";
     setRecording("opening");
     setError("");
     stopAudio();
@@ -242,10 +320,24 @@ export function Consultation({ id }: { id: string }) {
       const client = live.current;
       const active = await startRecording(client?.maxPcmBytes ? {
         maxBytes: client.maxPcmBytes,
-        open: () => client.startRecording(attempt, voiceOutputEnabled),
+        open: () => client.startRecording(attempt, voiceOutputEnabled, (words) => {
+          if (recorderAttempt.current !== attempt) return;
+          // Show the student's words as they speak.
+          partialText.current = words;
+          setPending({ studentText: words, interim: true, thinking: false });
+        }),
         append: (chunk) => client.appendRecording(attempt, chunk),
         cancel: () => client.cancelRecording(attempt),
-      } : undefined);
+      } : undefined, {
+        // Send as soon as the student stops talking, instead of waiting for a click.
+        onSilence: () => {
+          if (recorderAttempt.current === attempt) void finishRecording();
+        },
+        onNoSpeech: () => {
+          abandonRecording(attempt);
+          if (handsFreeOn.current) setHandsFreeMode(false, "Hands-free paused because no speech was heard.");
+        },
+      });
       if (recorderAttempt.current !== attempt) {
         active.cancel();
         return;
@@ -256,10 +348,14 @@ export function Consultation({ id }: { id: string }) {
     } catch {
       if (recorderAttempt.current !== attempt) return;
       recorderAttempt.current = null;
+      partialText.current = "";
+      setPending(null);
       setRecording(null);
       setError("Microphone access is unavailable. You can type your question below.");
+      if (handsFreeOn.current) setHandsFreeMode(false);
     }
   }
+  toggleRecordingRef.current = toggleRecording;
 
   async function reloadTranscript() {
     if (!begin("refresh")) return;
@@ -349,7 +445,8 @@ export function Consultation({ id }: { id: string }) {
             </div>
           </div>
 
-          <Transcript turns={session.turns} onSpeakTurn={recording || busy ? undefined : speakTurn} speakingTurnId={speakingTurnId} />
+          <Transcript turns={session.turns} onSpeakTurn={recording || busy ? undefined : speakTurn}
+            speakingTurnId={speakingTurnId} pending={pending} reveal={reveal} />
 
           {session.status === "finished" ? (
             <div className="composer"><Link className="button" href={"/debrief/" + id}>View Assessment →</Link></div>
@@ -384,9 +481,7 @@ export function Consultation({ id }: { id: string }) {
             <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
               {recording && (
                 <div className="voice-status-bar listening" role="status">
-                  {recording === "opening" ? "Opening microphone…" : recorder.current?.streamed
-                    ? "Listening live… Select Stop Speaking to send."
-                    : "Recording… Select Stop Speaking to send."}
+                  {recording === "opening" ? "Opening microphone…" : "Listening… It sends when you pause."}
                 </div>
               )}
               {retryAudio && (
@@ -406,12 +501,24 @@ export function Consultation({ id }: { id: string }) {
                   }
                 }} />
               <div className="button-row" style={{ justifyContent: "space-between" }}>
+                <div className="button-row">
                 <button type="button" className={`mic-button ${recording === "active" ? "recording" : ""}`}
                   onClick={() => void toggleRecording()}
                   disabled={busy !== null || !micEnabled || recording === "opening" || retryAudio !== null}
                   title={micEnabled ? "Record your question" : "Microphone input is unavailable. You can type your question."}>
-                  {recording === "active" ? "⏹ Stop Speaking" : "🎙️ Speak"}
+                  {recording === "active" ? "⏹ Send Now" : "🎙️ Speak"}
                 </button>
+                <button type="button" className={`voice-toggle ${handsFree ? "active" : ""}`}
+                  aria-pressed={handsFree} disabled={!micEnabled || retryAudio !== null}
+                  title="Listen automatically after each patient reply"
+                  onClick={() => {
+                    const enabled = !handsFree;
+                    setHandsFreeMode(enabled);
+                    if (enabled && !speakingTurnId) listenAgain();
+                  }}>
+                  {handsFree ? "🎧 Hands-free: ON" : "🎧 Hands-free: OFF"}
+                </button>
+                </div>
                 <div className="button-row">
                   <button className="secondary" type="button" disabled={composerLocked || !hasAskedQuestion}
                     onClick={() => {
@@ -430,6 +537,7 @@ export function Consultation({ id }: { id: string }) {
         </section>
       ) : !error && <p role="status">Connecting to patient…</p>}
 
+      {notice && <p className="note" role="status">{notice}</p>}
       {error && <p className="error" role="alert">{error}</p>}
     </>
   );

@@ -19,8 +19,8 @@ from typing import Any, Literal, Protocol, TypeVar
 from .config import VoiceConfig
 from .errors import VoiceUnavailable
 from .realtime import (
-    CLINICAL_CONTEXT, PCM_RATE, LiveTranscription, realtime_session, render_speech,
-    select_realtime_voice, spoken_words,
+    CLINICAL_CONTEXT, PCM_RATE, LiveTranscription, SpokenReply, configure_speech, realtime_session,
+    select_realtime_voice, spoken_words, stream_reply,
 )
 
 log = logging.getLogger("vip.voice")
@@ -239,23 +239,53 @@ class OpenAIVoice:
         self, text: str, instructions: str, voice: str | None = None,
     ) -> tuple[Literal["pcm16", "mp3"], Iterator[bytes]]:
         self._sdk()
-        realtime_models = tuple(model for model in self.config.tts_models if model.startswith("gpt-realtime"))
-        for model in realtime_models:
+        selected = select_realtime_voice(voice or self.config.tts_voice, self.config.tts_voice)
+        for model in self._realtime_models():
+            stream = self._realtime_reply(model, text, instructions, selected)
             try:
-                selected = select_realtime_voice(voice or self.config.tts_voice, self.config.tts_voice)
-                with realtime_session(self.config.api_key, self.config.timeout_s, model=model) as session:
-                    chunks, transcript, usage = render_speech(session, text, instructions, selected)
-                self._charge("tts_calls", realtime_speech_cost(model, usage, sum(map(len, chunks))))
-                if spoken_words(transcript) != spoken_words(text):
-                    log.info("OpenAI Realtime speech differed from the approved text.")
-                    continue
-                self._working["tts"] = model
-                return "pcm16", iter(chunks)
-            except VoiceUnavailable:
+                # Wait only for the first chunk, so a model that fails before speaking can fall back.
+                first = next(stream)
+            except (VoiceUnavailable, StopIteration):
+                stream.close()
                 log.warning("OpenAI Realtime speech was unavailable for %s.", model)
+                continue
+            self._working["tts"] = model
+            return "pcm16", _prepend(first, stream)
         if any(not model.startswith("gpt-realtime") for model in self.config.tts_models):
             return "mp3", self.stream_speech(text, instructions, voice)
         raise VoiceUnavailable("Could not synthesize the approved patient reply.")
+
+    def open_speech_channel(self, instructions: str, voice: str | None = None) -> "SpeechChannel":
+        """Open and configure a Realtime connection to reuse for every reply in one consultation."""
+        self._sdk()
+        selected = select_realtime_voice(voice or self.config.tts_voice, self.config.tts_voice)
+        last: Exception | None = None
+        for model in self._realtime_models():
+            try:
+                return SpeechChannel(self, model, instructions, selected)
+            except VoiceUnavailable as error:
+                log.warning("OpenAI Realtime speech channel was unavailable for %s.", model)
+                last = error
+        raise VoiceUnavailable("No Realtime speech model is available.") from last
+
+    def _realtime_models(self) -> tuple[str, ...]:
+        return tuple(model for model in self.config.tts_models if model.startswith("gpt-realtime"))
+
+    def _realtime_reply(self, model: str, text: str, instructions: str, voice: str) -> Iterator[bytes]:
+        with realtime_session(self.config.api_key, self.config.timeout_s, model=model) as session:
+            configure_speech(session, instructions, voice)
+            yield from self._spoken(model, session, text)
+
+    def _spoken(self, model: str, session: Any, text: str) -> Iterator[bytes]:
+        """Stream one reply, then charge for it and note any drift from the approved words."""
+        result = SpokenReply()
+        try:
+            yield from stream_reply(session, text, result)
+        finally:
+            self._charge("tts_calls", realtime_speech_cost(model, result.usage, result.audio_bytes))
+            if result.completed and spoken_words(result.transcript) != spoken_words(text):
+                # Audio is released as it streams, so a mismatch can only be logged afterwards.
+                log.warning("OpenAI Realtime speech differed from the approved text.")
 
     def stream_speech(self, text: str, instructions: str, voice: str | None = None) -> Iterator[bytes]:
         client = self._sdk()
@@ -286,6 +316,51 @@ class OpenAIVoice:
             raise VoiceUnavailable("Speech synthesis failed.") from error
         finally:
             manager.__exit__(None, None, None)
+
+
+class SpeechChannel:
+    """A configured Realtime connection that renders reply after reply without reconnecting."""
+
+    def __init__(self, provider: OpenAIVoice, model: str, instructions: str, voice: str) -> None:
+        self._provider = provider
+        self.model = model
+        context = realtime_session(provider.config.api_key, provider.config.timeout_s, model=model)
+        session = context.__enter__()
+        try:
+            configure_speech(session, instructions, voice)
+        except BaseException:
+            context.__exit__(None, None, None)
+            raise
+        self._context: Any = context
+        self._session = session
+        self.healthy = True
+
+    def speak(self, text: str) -> Iterator[bytes]:
+        if not self.healthy or self._context is None:
+            raise VoiceUnavailable("The speech channel is closed.")
+        completed = False
+        try:
+            yield from self._provider._spoken(self.model, self._session, text)
+            completed = True
+            self._provider._working["tts"] = self.model
+        finally:
+            # A reply stopped midway can leave provider events in flight, so never reuse it.
+            if not completed:
+                self.healthy = False
+
+    def close(self) -> None:
+        self.healthy = False
+        context, self._context = self._context, None
+        if context is not None:
+            try:
+                context.__exit__(None, None, None)
+            except Exception:  # pragma: no cover - closing a broken connection
+                log.debug("Speech channel close failed.", exc_info=True)
+
+
+def _prepend(first: bytes, rest: Iterator[bytes]) -> Iterator[bytes]:
+    yield first
+    yield from rest
 
 
 def realtime_speech_cost(model: str, usage: dict, audio_bytes: int) -> float:

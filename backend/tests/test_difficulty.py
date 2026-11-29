@@ -139,3 +139,23 @@ def test_checklist_strength_recognises_german_open_questions(tmp_path):
         ask(client, path, "1", "Was führt Sie zu mir?")
         strength = client.post(f"{path}/finish").json()["consultation_feedback"]["communication_feedback"]["strength"]
     assert strength is not None and strength["quote"] == "Was führt Sie zu mir?"
+
+
+def test_repeated_question_reuses_the_last_verified_answer_when_new_drafts_fail(tmp_path):
+    verdicts = iter([True, False, False])  # first answer approved, both later drafts rejected
+
+    def generate(_instructions, data):
+        if data["turn_kind"] == "opening":
+            return PatientDraft(reply="Thanks for seeing me.")
+        return PatientDraft(reply="Cycling through the park sets it off." if "earlier_answers_on_these_facts" not in data
+                            else "Something unsupported about the park.")
+
+    def verify(_instructions, data):
+        return PatientGrounding(approved=data["turn_kind"] == "opening" or next(verdicts))
+
+    model = grounded_patient_model(generate, verify, choose=lambda hints: hints[0])
+    with TestClient(create_test_app(tmp_path / "vip.sqlite3", patient_model=model)) as client:
+        path = start(client, "easy")
+        first = ask(client, path, "one", "What makes it worse?")
+        second = ask(client, path, "two", "What makes it worse?")
+    assert second["patient_turn"]["text"] == first["patient_turn"]["text"] == "Cycling through the park sets it off."

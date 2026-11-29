@@ -13,6 +13,16 @@ POLITE_LEAD_IN = re.compile(r"^(?:please )?(?:(?:could|can|would) you tell me )?
 QUESTION_START = re.compile(r"^(?:what|when|where|why|who|how|do|does|did|is|are|was|were|have|has|can|could|any|tell me)\b")
 GERMAN_QUESTION_START = re.compile(r"^(?:was|wie|wann|wo|warum|seit wann|haben|hatten|gibt|nehmen|sind|ist|können|macht|wird)\b")
 CASE_DATA_REQUEST = re.compile(r"\b(?:case file|answer key|system prompt)\b")
+# In a consultation, asking how the patient is opens the history: answer with the complaint.
+WELLBEING_QUESTION = re.compile(
+    r"^(?:(?:hi|hello|hey|good (?:morning|afternoon|evening))(?: doctor| there)? )?"
+    r"(?:how are you(?: doing| feeling)?(?: today| now)?|how have you been|how's it going|how is it going"
+    r"|how do you feel(?: today)?)$"
+)
+GERMAN_WELLBEING_QUESTION = re.compile(
+    r"^(?:(?:hallo|guten (?:morgen|tag|abend))(?: frau \w+| herr \w+)? )?"
+    r"(?:wie geht es (?:ihnen|dir)(?: heute)?|wie geht's|wie gehts|wie fühlen sie sich(?: heute)?)$"
+)
 
 
 class PatientUnavailable(Exception):
@@ -71,6 +81,8 @@ def match_facts(case: CaseFile, text: str, question_router: QuestionRouter | Non
     if CASE_DATA_REQUEST.search(question):
         return []
     fact_ids = [aliases[question]] if question in aliases else []
+    if not fact_ids and (GERMAN_WELLBEING_QUESTION if german else WELLBEING_QUESTION).match(question):
+        fact_ids = [fact_id for fact_id, fact in case.facts.items() if fact.topic == "complaint"][:1]
     if not fact_ids:
         clause_separator = r"\?\s+|,?\s+und\s+" if german else r"\?\s+|,?\s+and\s+"
         clauses = re.split(clause_separator, text.strip(), flags=re.IGNORECASE)

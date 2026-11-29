@@ -45,11 +45,13 @@ export function pcmWave(chunks: ArrayBuffer[], sampleRate = PCM_SAMPLE_RATE): Bl
 
 /** Schedule PCM as it arrives. Buffer other formats or when Web Audio is unavailable. */
 export function createSpeechPlayer({
-  play, complete, interrupted,
+  play, complete, interrupted, audible,
 }: {
   play: (url?: string) => Promise<void>;
   complete: () => void;
   interrupted: () => void;
+  /** Called once, when the patient can first be heard. */
+  audible?: () => void;
 }): SpeechPlayer {
   let format: SpeechFormat | undefined;
   let rate = PCM_SAMPLE_RATE;
@@ -59,7 +61,14 @@ export function createSpeechPlayer({
   let extraByte: number | undefined;
   let ended = false;
   let stopped = false;
+  let heard = false;
   const chunks: ArrayBuffer[] = [];
+
+  function markAudible() {
+    if (heard) return;
+    heard = true;
+    audible?.();
+  }
   const sources = new Set<AudioBufferSourceNode>();
 
   function finish() {
@@ -86,6 +95,7 @@ export function createSpeechPlayer({
     sources.forEach((source) => source.stop());
     sources.clear();
     chunks.length = 0;
+    markAudible();
     void play().finally(finish);
   }
 
@@ -122,7 +132,11 @@ export function createSpeechPlayer({
       player.connect(audio.destination);
       sources.add(player);
       const start = nextStart > audio.currentTime ? nextStart : audio.currentTime + 0.06;
-      firstStart ??= start;
+      if (firstStart === undefined) {
+        firstStart = start;
+        // Reveal the text when the first sample actually plays, not when it is scheduled.
+        setTimeout(markAudible, Math.max(0, (start - audio.currentTime) * 1000));
+      }
       nextStart = start + buffer.duration;
       player.onended = () => {
         player.disconnect();
@@ -142,6 +156,7 @@ export function createSpeechPlayer({
       const clip = format === "pcm16" ? pcmWave(chunks, rate) : new Blob(chunks, { type: "audio/mpeg" });
       const url = URL.createObjectURL(clip);
       chunks.length = 0;
+      markAudible();
       void play(url).finally(() => {
         URL.revokeObjectURL(url);
         finish();

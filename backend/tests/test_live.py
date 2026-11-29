@@ -1,4 +1,6 @@
 import io
+import json
+import time
 import wave
 from contextlib import contextmanager
 from uuid import uuid4
@@ -187,3 +189,81 @@ def test_live_stt_failure_allows_http_fallback_without_duplicate_turns(tmp_path)
         assert fallback.status_code == 200
         assert len(client.get(path).json()["turns"]) == 3
         assert voice.live_calls == {"open": 2, "append": 1, "finish": 1, "close": 2}
+
+
+class PartialVoice(PcmVoice):
+    def __init__(self):
+        super().__init__()
+        self.partials = iter(["What", "What makes it worse?"])
+
+    def poll(self):
+        return next(self.partials, None)
+
+
+def test_partial_transcripts_stream_to_the_browser_before_the_turn_is_saved(tmp_path):
+    voice = PartialVoice()
+    with TestClient(create_app(tmp_path / "vip.sqlite", voice=voice)) as client:
+        _, path = start(client)
+        turn_id = str(uuid4())
+        pcm = b"\xff\xff" * 800
+        with client.websocket_connect(f"{path}/live") as socket:
+            socket.receive_json()
+            socket.send_json({"type": "turn.audio.start", "client_turn_id": turn_id, "speech": False})
+            socket.send_bytes(pcm)
+            assert socket.receive_json() == {"type": "transcript.delta", "client_turn_id": turn_id, "text": "What"}
+            socket.send_bytes(pcm)
+            assert socket.receive_json()["text"] == "What makes it worse?"
+            socket.send_bytes(pcm)  # no new partial: nothing is sent
+            socket.send_json({"type": "turn.audio.commit", "client_turn_id": turn_id})
+            assert socket.receive_json()["type"] == "turn.saved"
+
+
+class SlowSpeechVoice(FakeVoice):
+    """Speaks 100 short PCM chunks, 20 ms apart, and records when a stream is closed early."""
+
+    def __init__(self):
+        super().__init__()
+        self.closed_early = 0
+
+    def consultation_speech(self, text, instructions, voice=None):
+        def chunks():
+            finished = False
+            try:
+                for _ in range(100):
+                    time.sleep(0.02)
+                    yield b"\x00\x00" * 240
+                finished = True
+            finally:
+                if not finished:
+                    self.closed_early += 1
+        return "pcm16", chunks()
+
+
+def frames_until_json(socket):
+    """Skip in-flight audio frames and return the next JSON event."""
+    while True:
+        message = socket.receive()
+        if message.get("text") is not None:
+            return json.loads(message["text"])
+
+
+@pytest.mark.parametrize("interrupt", ["cancel", "new_turn"])
+def test_patient_speech_stops_without_closing_the_socket(tmp_path, interrupt):
+    voice = SlowSpeechVoice()
+    with TestClient(create_app(tmp_path / "vip.sqlite", voice=voice)) as client:
+        _, path = start(client)
+        with client.websocket_connect(f"{path}/live") as socket:
+            socket.receive_json()
+            socket.send_json({"type": "turn.text", "client_turn_id": "first", "text": "What makes it worse?"})
+            first = stored_pair(socket.receive_json(), "first")
+            assert socket.receive_json()["type"] == "speech.start"
+            socket.receive_bytes()
+            if interrupt == "cancel":
+                socket.send_json({"type": "speech.cancel"})
+            socket.send_json({"type": "turn.text", "client_turn_id": "second", "text": "When does it get worse?",
+                              "speech": False})
+            event = frames_until_json(socket)
+            # The old reply never reaches speech.end; the new turn is answered on the same socket.
+            assert event["type"] == "turn.saved" and event["client_turn_id"] == "second"
+            assert event["patient_turn"]["seq"] == first["patient_turn"]["seq"] + 2
+    assert voice.closed_early == 1
